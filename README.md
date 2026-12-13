@@ -41,7 +41,7 @@ Finds are logged to `.minecraft/basehunter/<server>/`. Settings are saved in `co
 ```
 The jar is written to `build/libs/`.
 
-To publish a release, bump `mod-version` in `gradle/libs.versions.toml` so the in-game update check sees the new version, build, then run `gh release create v1.2.0 build/libs/basehunter-1.2.0.jar`.
+To publish a release, bump `mod-version` in `gradle/libs.versions.toml` (so the in-game update check sees it), commit, and push a tag like `v1.2.0`. GitHub Actions builds the jar and attaches it to the release.
 
 ## Note
 Use this only on servers that allow hacked clients (anarchy servers). On normal servers you'll get banned.
