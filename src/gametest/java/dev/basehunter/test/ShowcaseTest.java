@@ -54,7 +54,33 @@ public class ShowcaseTest implements FabricClientGameTest {
             ctx.setScreen(dev.basehunter.gui.BaseMapScreen::new);
             ctx.waitTicks(15);
             ctx.takeScreenshot("show-basemap");
+            // Hotspot analysis on a synthetic history: a 3x3 old island inside a field of new chunks.
+            ctx.runOnClient(mc -> {
+                java.util.Map<Long, Byte> fake = new java.util.HashMap<>();
+                for (int x = 90; x <= 110; x++) for (int z = 90; z <= 110; z++)
+                    fake.put(net.minecraft.world.level.ChunkPos.pack(x, z), (byte) (Math.abs(x - 100) <= 1 && Math.abs(z - 100) <= 1 ? dev.basehunter.util.ChunkHistory.OLD : dev.basehunter.util.ChunkHistory.NEW));
+                var spots = dev.basehunter.util.Hotspots.analyze(fake, 0);
+                if (spots.isEmpty()) throw new AssertionError("no hotspot found");
+                var top = spots.get(0);
+                if (Math.abs(top.x() - 1608) > 16 || Math.abs(top.z() - 1608) > 16 || top.chunks() != 9) throw new AssertionError("wrong hotspot " + top);
+                System.out.println("[showcase] hotspot ok: " + top);
+                // Shulker preview tooltip data
+                var box = new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.SHULKER_BOX);
+                box.set(net.minecraft.core.component.DataComponents.CONTAINER, net.minecraft.world.item.component.ItemContainerContents.fromItems(java.util.List.of(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 64))));
+                if (dev.basehunter.modules.render.ShulkerPreview.tooltip(box) == null) throw new AssertionError("no shulker preview");
+                System.out.println("[showcase] shulker preview ok");
+                // Menu accent + crosshair + keybinds view
+                set("menu", "accent", "0,229,255,255");
+                Modules.get().get("crosshair").keybind = org.lwjgl.glfw.GLFW.GLFW_KEY_C;
+                on("crosshair");
+                dev.basehunter.gui.ClickGui.showView(3);
+            });
+            ctx.setScreen(dev.basehunter.gui.ClickGui::new);
+            ctx.waitTicks(15);
+            ctx.takeScreenshot("show-clickgui-keybinds-accent");
             ctx.setScreen(() -> null);
+            ctx.waitTicks(5);
+            ctx.takeScreenshot("show-crosshair");
             ctx.runOnClient(mc -> on("kill-effect"));
             for (String style : new String[]{"BlackHole", "Firework", "Tornado", "Meteor", "Shatter"}) {
                 ctx.runOnClient(mc -> { set("kill-effect", "style", style); KillEffect.INSTANCE.preview(); });

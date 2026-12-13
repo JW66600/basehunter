@@ -25,6 +25,7 @@ public final class HudRenderer {
         dev.basehunter.modules.render.Nametags.renderAll(g, delta);
         dev.basehunter.modules.render.KillEffect.renderHud(g, delta);
         dev.basehunter.modules.combat.HitEffects.renderHud(g);
+        if (!dev.basehunter.modules.render.KillEffect.hideVanillaHud()) dev.basehunter.modules.render.Crosshair.renderHud(g);
         if (dev.basehunter.modules.render.KillEffect.hideVanillaHud()) return;
         HudModule hud = Modules.get().get(HudModule.class);
         if ((hud == null || !hud.isActive()) && !editing) return;

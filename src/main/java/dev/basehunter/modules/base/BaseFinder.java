@@ -184,6 +184,14 @@ public class BaseFinder extends Module {
     private final Setting<Integer> namedWeight = sgEntities.add(new IntSetting.Builder().name("name-tagged-weight").defaultValue(8).min(0).sliderMax(30).build());
     private final Setting<Integer> chestedWeight = sgEntities.add(new IntSetting.Builder().name("chested-animal-weight")
         .description("Donkey/mule/llama carrying a chest (mobile stash).").defaultValue(15).min(0).sliderMax(50).build());
+    private final Setting<Integer> mapArtWeight = sgEntities.add(new IntSetting.Builder().name("map-art-weight")
+        .description("Item frames holding maps (map art walls, base maps).").defaultValue(12).min(0).sliderMax(40).build());
+    private final Setting<Integer> leashedWeight = sgEntities.add(new IntSetting.Builder().name("leashed-mob-weight")
+        .description("Mobs tied to fences with leads.").defaultValue(8).min(0).sliderMax(30).build());
+    private final Setting<Integer> chestBoatWeight = sgEntities.add(new IntSetting.Builder().name("chest-boat-weight")
+        .description("Boats and minecarts with chests away from mineshafts: mobile storage.").defaultValue(10).min(0).sliderMax(40).build());
+    private final Setting<Integer> armorStandWeight = sgEntities.add(new IntSetting.Builder().name("dressed-armor-stand-weight")
+        .description("Armor stands wearing armor or holding items.").defaultValue(10).min(0).sliderMax(40).build());
     private final Setting<Integer> entityScanDelay = sgEntities.add(new IntSetting.Builder().name("scan-delay").description("Ticks between entity scans.").defaultValue(20).min(1).sliderMax(100).build());
 
     // ---- Alerts ----
@@ -705,6 +713,14 @@ public class BaseFinder extends Module {
             if (e instanceof TamableAnimal t && t.isTame()) w += tamedWeight.get();
             if (e instanceof net.minecraft.world.entity.animal.equine.AbstractChestedHorse h && h.hasChest()) w += chestedWeight.get();
             if (e.hasCustomName()) w += namedWeight.get();
+            if (e instanceof net.minecraft.world.entity.decoration.ItemFrame f && f.getItem().is(net.minecraft.world.item.Items.FILLED_MAP)) w += mapArtWeight.get();
+            if (e instanceof net.minecraft.world.entity.Leashable l && l.isLeashed()) w += leashedWeight.get();
+            if (e instanceof net.minecraft.world.entity.vehicle.boat.AbstractChestBoat) w += chestBoatWeight.get();
+            if (e instanceof net.minecraft.world.entity.decoration.ArmorStand as) {
+                boolean dressed = false;
+                for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) if (!as.getItemBySlot(slot).isEmpty()) { dressed = true; break; }
+                if (dressed) w += armorStandWeight.get();
+            }
             boolean traded = e instanceof Villager v && v.getVillagerData().level() > 1;
             boolean pearl = e instanceof ThrownEnderpearl && e.getDeltaMovement().lengthSqr() < 0.0025;
             if (traded) w += villagerWeight.get();

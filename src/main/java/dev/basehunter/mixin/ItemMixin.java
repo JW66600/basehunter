@@ -19,6 +19,8 @@ import java.util.Optional;
 public class ItemMixin {
     @Inject(method = "getTooltipImage", at = @At("HEAD"), cancellable = true)
     private void basehunter$mapPreview(ItemStack stack, CallbackInfoReturnable<Optional<TooltipComponent>> cir) {
+        Optional<TooltipComponent> shulker = dev.basehunter.modules.render.ShulkerPreview.tooltip(stack);
+        if (shulker != null) { cir.setReturnValue(shulker); return; }
         if (!MapPreview.on() || !(stack.getItem() instanceof MapItem)) return;
         MapId id = stack.get(DataComponents.MAP_ID);
         if (id != null) cir.setReturnValue(Optional.of(new MapTooltipData(id)));

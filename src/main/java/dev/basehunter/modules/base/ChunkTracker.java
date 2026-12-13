@@ -120,6 +120,9 @@ public class ChunkTracker extends Module {
     private final Setting<SettingColor> oldGenColor = sgRender.add(new ColorSetting.Builder()
         .name("old-gen-color").defaultValue(new SettingColor(255, 210, 0, 50)).visible(showOldGen::get).build());
 
+    private final Setting<Boolean> showHistory = sgRender.add(new BoolSetting.Builder().name("show-history")
+        .description("Also draw new/old chunks remembered from earlier sessions (Base Map history), fainter.").defaultValue(true).build());
+
     private final Map<Long, State> states = new ConcurrentHashMap<>();
     private final Set<Long> oldGen = ConcurrentHashMap.newKeySet();
     private final Set<Long> activity = ConcurrentHashMap.newKeySet();
@@ -310,6 +313,16 @@ public class ChunkTracker extends Module {
             if (showActivity.get() && activity.contains(key)) c = activityColor.get();
             else if (showOldGen.get() && oldGen.contains(key) && c == null) c = oldGenColor.get();
 
+            if (c == null && s == null && showHistory.get()) {
+                Byte f = dev.basehunter.util.ChunkHistory.chunks().get(key);
+                if (f != null) {
+                    SettingColor h = null;
+                    if (showActivity.get() && (f & dev.basehunter.util.ChunkHistory.ACTIVITY) != 0) h = activityColor.get();
+                    else if (showNew.get() && (f & dev.basehunter.util.ChunkHistory.NEW) != 0) h = newColor.get();
+                    else if (showOld.get() && (f & dev.basehunter.util.ChunkHistory.OLD) != 0) h = oldColor.get();
+                    if (h != null) { SettingColor hc = h.copy(); hc.a = Math.max(8, h.a / 2); c = hc; }
+                }
+            }
             if (c == null) continue;
             double x1 = cx << 4, z1 = cz << 4;
             event.renderer.sideHorizontal(x1, y, z1, x1 + 16, z1 + 16, c, c.copy().a(Math.min(255, c.a * 3)), shapeMode.get());

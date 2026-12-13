@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class HudMixin {
     @Inject(method = "extractCrosshair", at = @At("HEAD"), cancellable = true)
     private void basehunter$crosshair(GuiGraphicsExtractor g, DeltaTracker d, CallbackInfo ci) {
-        if (KillEffect.hideVanillaHud()) ci.cancel();
+        if (KillEffect.hideVanillaHud() || dev.basehunter.modules.render.Crosshair.replacesVanilla()) ci.cancel();
     }
 
     @Inject(method = "extractHotbarAndDecorations", at = @At("HEAD"), cancellable = true)

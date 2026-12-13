@@ -113,6 +113,8 @@ public final class Commands {
                 int k = Keys.parse(a[1]);
                 if (k <= 0) { err("Unknown key"); return; }
                 BaseHunter.guiKey = k;
+                var menu = Modules.get().get(dev.basehunter.modules.misc.MenuSettings.class);
+                if (menu != null) menu.openKey.set(k);
                 Config.markDirty();
                 msg("GUI key set to (highlight)%s", Keys.name(k));
             }

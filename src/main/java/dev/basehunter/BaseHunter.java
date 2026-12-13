@@ -50,6 +50,7 @@ public class BaseHunter implements ClientModInitializer {
 
         ModuleList.registerAll();
         Config.load();
+        dev.basehunter.modules.misc.MenuSettings.syncKey();
         dev.basehunter.hud.ServerStats.init();
 
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
@@ -80,7 +81,8 @@ public class BaseHunter implements ClientModInitializer {
         hideWithNoRender(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.SCOREBOARD, () -> dev.basehunter.modules.render.NoRender.INSTANCE.scoreboard);
         hideWithNoRender(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.MOB_EFFECTS, () -> dev.basehunter.modules.render.NoRender.INSTANCE.effects);
         net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback.EVENT.register(data ->
-            data instanceof dev.basehunter.util.maps.MapTooltipData m ? new dev.basehunter.util.maps.ClientMapTooltip(m.id()) : null);
+            data instanceof dev.basehunter.util.maps.MapTooltipData m ? new dev.basehunter.util.maps.ClientMapTooltip(m.id())
+                : data instanceof dev.basehunter.modules.render.ShulkerPreview.Data s ? new dev.basehunter.modules.render.ShulkerPreview.Client(s) : null);
         net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT.register((stack, context, flag, lines) ->
             dev.basehunter.modules.render.MapPreview.addInfo(stack, lines));
     }

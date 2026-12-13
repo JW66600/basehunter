@@ -70,6 +70,8 @@ public final class ModuleList {
         m.add(new Zoom());
         m.add(new NoWeather());
         m.add(new MapPreview());
+        m.add(new ShulkerPreview());
+        m.add(new Crosshair());
         m.add(new NoRender());
         m.add(new FreeLook());
         m.add(new CameraClip());
@@ -144,6 +146,7 @@ public final class ModuleList {
         m.add(new MiddleClickFriend());
         m.add(new BetterChat());
         m.add(new QuickActions());
+        m.add(new MenuSettings());
         // World
         m.add(new dev.basehunter.modules.world.LightOverlay());
         m.add(new dev.basehunter.modules.world.ChunkBorders());

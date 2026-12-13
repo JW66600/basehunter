@@ -63,6 +63,7 @@ public class ClickGui extends Screen {
     }
 
     public static void expandForPreview(Module m) { selected = m; selectedCat = m.category; view = 0; }
+    public static void showView(int v) { view = v; }
 
     public static com.google.gson.JsonObject saveState() {
         com.google.gson.JsonObject o = new com.google.gson.JsonObject();
@@ -126,7 +127,7 @@ public class ClickGui extends Screen {
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {
         if (minecraft.level == null) { super.extractBackground(g, mx, my, delta); return; }
-        g.blurBeforeThisStratum();
+        if (dev.basehunter.modules.misc.MenuSettings.blurOn()) g.blurBeforeThisStratum();
         g.fillGradient(0, 0, width, height, 0x38000000, 0x80000000);
     }
 
@@ -137,7 +138,7 @@ public class ClickGui extends Screen {
     private float anim(Object key, boolean on, float speed) {
         float v = anims.getOrDefault(key, on ? 1f : 0f);
         float target = on ? 1f : 0f;
-        v += (target - v) * Math.min(1f, dt * speed);
+        v += (target - v) * Math.min(1f, dt * speed * dev.basehunter.modules.misc.MenuSettings.speed());
         if (Math.abs(target - v) < 0.002f) v = target;
         anims.put(key, v);
         return v;
@@ -160,11 +161,18 @@ public class ClickGui extends Screen {
         if (!search.isEmpty()) {
             for (Module m : Modules.get().getAll())
                 if (m.title.toLowerCase().contains(search) || m.name.contains(search) || (m.description != null && m.description.toLowerCase().contains(search))) out.add(m);
-            out.sort(Comparator.comparing(m -> !m.title.toLowerCase().startsWith(search)));
+            // Then modules with a matching setting, e.g. "range" or "color".
+            for (Module m : Modules.get().getAll()) {
+                if (out.contains(m)) continue;
+                for (Setting<?> s : m.settings.all()) if (s.title.toLowerCase().contains(search) || s.name.contains(search)) { out.add(m); break; }
+            }
+            out.sort(Comparator.comparingInt((Module m) -> m.title.toLowerCase().startsWith(search) ? 0 : m.title.toLowerCase().contains(search) ? 1 : 2));
         } else if (view == 1) {
             for (Module m : Modules.get().getAll()) if (FAVORITES.contains(m.name)) out.add(m);
         } else if (view == 2) {
             out.addAll(Modules.get().getActive());
+        } else if (view == 3) {
+            for (Module m : Modules.get().getAll()) if (m.keybind > 0) out.add(m);
         } else out.addAll(Modules.get().getGroup(selectedCat));
         return out;
     }
@@ -210,7 +218,7 @@ public class ClickGui extends Screen {
         // window
         int alphaIn = (int) (ease * 255);
         Theme.shadow(g, wx, wy, wx + ww, wy + wh);
-        Theme.rrect(g, wx, wy, wx + ww, wy + wh, 8, Theme.alpha(Theme.WINDOW, ease));
+        Theme.rrect(g, wx, wy, wx + ww, wy + wh, 8, Theme.alpha((dev.basehunter.modules.misc.MenuSettings.windowAlpha() << 24) | (Theme.WINDOW & 0xFFFFFF), ease));
         Theme.rborder(g, wx, wy, wx + ww, wy + wh, 8, 0x26FFFFFF);
         // sidebar + top bar tint
         Theme.rrect(g, wx + 4, wy + TOP + 2, wx + SIDE - 2, wy + wh - 4, 6, 0x0CFFFFFF);
@@ -235,8 +243,8 @@ public class ClickGui extends Screen {
     private void drawTopBar(GuiGraphicsExtractor g, int mx, int my) {
         // logo
         int lx = wx + 9, ly = wy + 9;
-        Theme.rrect(g, lx, ly - 3, lx + 14, ly + 11, 4, 0xFFF2F2F2);
-        g.text(font, "B", lx + 4, ly, 0xFF0A0A0C, false);
+        Theme.rrect(g, lx, ly - 3, lx + 14, ly + 11, 4, acc());
+        g.text(font, "B", lx + 4, ly, onAcc(), false);
         g.text(font, "BASE HUNTER", lx + 20, ly, Theme.TEXT, true);
         String ver = "v" + UpdateChecker.currentVersion();
         logoEnd = lx + 22 + font.width("BASE HUNTER");
@@ -259,8 +267,8 @@ public class ClickGui extends Screen {
         hudBtnX = sx - hudBtnW - 6;
         boolean hh = hover(mx, my, hudBtnX, sy, hudBtnW, 14);
         float ha = anim("hudbtn", hh, 16);
-        Theme.pill(g, hudBtnX, sy, hudBtnX + hudBtnW, sy + 14, lerpColor(0x24FFFFFF, 0xF0F4F4F5, ha));
-        g.text(font, hl, hudBtnX + 7, sy + 3, lerpColor(Theme.TEXT, Theme.ON_FOCUS, ha), false);
+        Theme.pill(g, hudBtnX, sy, hudBtnX + hudBtnW, sy + 14, lerpColor(0x24FFFFFF, acc(), ha));
+        g.text(font, hl, hudBtnX + 7, sy + 3, lerpColor(Theme.TEXT, onAcc(), ha), false);
         if (hh) tooltip = "Drag, resize and turn on HUD elements";
 
         // update pill
@@ -279,9 +287,9 @@ public class ClickGui extends Screen {
         int eh = Math.min(16, sideStep - 1), ty = y + (eh - 8) / 2;
         boolean h = hover(mx, my, wx + 7, y, SIDE - 12, eh);
         float s = anim("side" + key, sel, 14), hv = anim("sideh" + key, h, 18);
-        if (s > 0.01f) { Theme.glow(g, wx + 7, y, wx + SIDE - 5, y + eh, s); Theme.rrect(g, wx + 7, y, wx + SIDE - 5, y + eh, 5, alpha(0xFFF4F4F5, s)); }
+        if (s > 0.01f) { Theme.glow(g, wx + 7, y, wx + SIDE - 5, y + eh, s); Theme.rrect(g, wx + 7, y, wx + SIDE - 5, y + eh, 5, alpha(acc(), s)); }
         if (hv > 0.01f && !sel) Theme.rrect(g, wx + 7, y, wx + SIDE - 5, y + eh, 5, alpha(0x18FFFFFF, hv));
-        int col = lerpColor(h ? Theme.TEXT : Theme.TEXT_DIM, Theme.ON_FOCUS, s);
+        int col = lerpColor(h ? Theme.TEXT : Theme.TEXT_DIM, onAcc(), s);
         g.text(font, icon, wx + 12, ty, col, false);
         String n = count > 0 ? String.valueOf(count) : "";
         g.text(font, trim(label, SIDE - 34 - font.width(n)), wx + 23, ty, col, false);
@@ -292,7 +300,7 @@ public class ClickGui extends Screen {
     /** Sidebar rows: {kind (0 header, 1 favourites, 2 enabled, 3 category), y, category ordinal}. Shrinks to fit small windows. */
     private List<int[]> sideLayout() {
         List<Category> cats = shown();
-        int entries = cats.size() + 1 + (FAVORITES.isEmpty() ? 0 : 1);
+        int entries = cats.size() + 2 + (FAVORITES.isEmpty() ? 0 : 1);
         int avail = wh - TOP - 10;
         boolean headers = avail >= entries * 18 + 30 + 14;
         boolean footer = avail >= entries * 18 + (headers ? 30 : 0) + 14;
@@ -304,6 +312,7 @@ public class ClickGui extends Screen {
         if (headers) { out.add(new int[]{0, y, 0}); y += 12; }
         if (!FAVORITES.isEmpty()) { out.add(new int[]{1, y, 0}); y += step; }
         out.add(new int[]{2, y, 0}); y += step;
+        out.add(new int[]{4, y, 0}); y += step;
         if (headers) { y += 3; out.add(new int[]{0, y, 1}); y += 12; }
         for (Category c : cats) { out.add(new int[]{3, y, c.ordinal()}); y += step; }
         return out;
@@ -319,6 +328,11 @@ public class ClickGui extends Screen {
                 case 0 -> g.text(font, e[2] == 0 ? "LIBRARY" : "CATEGORIES", wx + 12, y, Theme.TEXT_FAINT, false);
                 case 1 -> sideEntry(g, mx, my, y, "fav", "★", "Favorites", search.isEmpty() && view == 1, FAVORITES.size());
                 case 2 -> sideEntry(g, mx, my, y, "on", "●", "Enabled", search.isEmpty() && view == 2, Modules.get().getActive().size());
+                case 4 -> {
+                    int bound = 0;
+                    for (Module m : Modules.get().getAll()) if (m.keybind > 0) bound++;
+                    sideEntry(g, mx, my, y, "keys", "⌨", "Keybinds", search.isEmpty() && view == 3, bound);
+                }
                 default -> {
                     Category c = Category.values()[e[2]];
                     int on = 0;
@@ -342,7 +356,7 @@ public class ClickGui extends Screen {
         List<Module> mods = listed();
         int header = 16;
         String title = !search.isEmpty() ? "SEARCH · " + mods.size() + " RESULT" + (mods.size() == 1 ? "" : "S")
-            : view == 1 ? "FAVORITES" : view == 2 ? "ENABLED · " + mods.size() : selectedCat.title.toUpperCase();
+            : view == 1 ? "FAVORITES" : view == 2 ? "ENABLED · " + mods.size() : view == 3 ? "KEYBINDS · " + mods.size() : selectedCat.title.toUpperCase();
         g.text(font, title, x + PAD + 2, top + 4, Theme.TEXT_FAINT, false);
         int contentH = mods.size() * (CARD + 3);
         int viewH = bottom - top - header;
@@ -366,7 +380,7 @@ public class ClickGui extends Screen {
             i++;
         }
         g.disableScissor();
-        if (mods.isEmpty()) g.text(font, view == 2 && search.isEmpty() ? "Nothing is on" : "Nothing found", x + PAD + 2, top + header + 6, Theme.TEXT_FAINT, false);
+        if (mods.isEmpty()) g.text(font, !search.isEmpty() ? "Nothing found" : view == 2 ? "Nothing is on" : view == 3 ? "No keybinds yet" : "Nothing here", x + PAD + 2, top + header + 6, Theme.TEXT_FAINT, false);
         drawScrollbar(g, x + listW - 4, top + header, viewH, contentH, listScroll);
     }
 
@@ -387,7 +401,7 @@ public class ClickGui extends Screen {
         String key = m.keybind > 0 ? shortKey(m.keybind) : null;
         int keyW = key != null ? font.width(key) + 6 : 0;
         g.text(font, trim(m.title, switchX - textX - keyW - 6), textX, y + 4, lerpColor(Theme.TEXT_DIM, Theme.TEXT, Math.max(on, hv)), on > 0.5f);
-        if (m.description != null) g.text(font, trim(m.description, switchX - textX - 4), textX, y + 15, Theme.TEXT_FAINT, false);
+        if (m.description != null && dev.basehunter.modules.misc.MenuSettings.showDescriptions()) g.text(font, trim(m.description, switchX - textX - 4), textX, y + 15, Theme.TEXT_FAINT, false);
         if (key != null) {
             int kx = switchX - keyW - 4;
             Theme.rrect(g, kx, y + 3, kx + keyW, y + 13, 3, 0x24FFFFFF);
@@ -398,9 +412,9 @@ public class ClickGui extends Screen {
     }
 
     private void drawSwitch(GuiGraphicsExtractor g, int x, int y, float on) {
-        Theme.pill(g, x, y, x + 18, y + 10, lerpColor(0x30FFFFFF, 0xF0F4F4F5, on));
+        Theme.pill(g, x, y, x + 18, y + 10, lerpColor(0x30FFFFFF, acc(), on));
         int kx = x + 1 + Math.round(on * 8);
-        Theme.pill(g, kx, y + 1, kx + 8, y + 9, lerpColor(0xFFBDBDBD, 0xFF09090B, on));
+        Theme.pill(g, kx, y + 1, kx + 8, y + 9, lerpColor(0xFFBDBDBD, onAcc(), on));
     }
 
     private void drawScrollbar(GuiGraphicsExtractor g, int x, int y, int viewH, int contentH, float scroll) {
@@ -512,8 +526,8 @@ public class ClickGui extends Screen {
                 g.text(font, "Keybind", x + 10, y + 3, Theme.TEXT_DIM, false);
                 String v = binding == m ? "press a key..." : Keys.name(m.keybind);
                 int vw = font.width(v) + 8, vx = x + rw() - vw - 4;
-                Theme.round(g, vx, y + 1, vx + vw, y + SROW - 1, binding == m ? 0xE6F2F2F2 : 0x24FFFFFF);
-                g.text(font, v, vx + 4, y + 3, binding == m ? 0xFF0A0A0C : Theme.TEXT, false);
+                Theme.round(g, vx, y + 1, vx + vw, y + SROW - 1, binding == m ? acc() : 0x24FFFFFF);
+                g.text(font, v, vx + 4, y + 3, binding == m ? onAcc() : Theme.TEXT, false);
             }
             public void click(int x, int y, int mx, int my, int b) {
                 if (b == 0) binding = m;
@@ -557,8 +571,8 @@ public class ClickGui extends Screen {
         Theme.round(g, x, y, xr, y + SROW - 2, 0x24FFFFFF);
         for (int i = 0; i < opts.length; i++) {
             int w = font.width(opts[i]) + 8;
-            if (i == sel) Theme.round(g, x, y, x + w, y + SROW - 2, 0xE6F2F2F2);
-            g.text(font, opts[i], x + 4, y + 2, i == sel ? 0xFF0A0A0C : Theme.TEXT_DIM, false);
+            if (i == sel) Theme.round(g, x, y, x + w, y + SROW - 2, acc());
+            g.text(font, opts[i], x + 4, y + 2, i == sel ? onAcc() : Theme.TEXT_DIM, false);
             x += w;
         }
     }
@@ -592,6 +606,9 @@ public class ClickGui extends Screen {
         String l = trim(label, w - 6);
         g.text(font, l, x + (w - font.width(l)) / 2, y + 3, hovered ? Theme.TEXT : Theme.TEXT_DIM, false);
     }
+
+    private static int acc() { return dev.basehunter.modules.misc.MenuSettings.accentColor(); }
+    private static int onAcc() { return dev.basehunter.modules.misc.MenuSettings.onAccent(); }
 
     private static String shortKey(int key) {
         String n = Keys.name(key);
@@ -695,8 +712,8 @@ public class ClickGui extends Screen {
                 String v = b ? "press a key..." : Keys.name(ks.get());
                 int vw = font.width(v) + 8, vx = r - vw;
                 g.text(font, trim(s.title, vx - tx - 4), tx, ty, Theme.TEXT_DIM, false);
-                Theme.rrect(g, vx, y + 1, r, y + SROW - 1, 3, b ? 0xE6F2F2F2 : 0x24FFFFFF);
-                g.text(font, v, vx + 4, ty, b ? 0xFF0A0A0C : Theme.TEXT, false);
+                Theme.rrect(g, vx, y + 1, r, y + SROW - 1, 3, b ? acc() : 0x24FFFFFF);
+                g.text(font, v, vx + 4, ty, b ? onAcc() : Theme.TEXT, false);
             }
             case ColorSetting cs -> {
                 g.text(font, s.title, tx, ty, Theme.TEXT_DIM, false);
@@ -719,7 +736,7 @@ public class ClickGui extends Screen {
         int sx = x + 10, sw = rw() - 14, fx = sx + (int) (sw * shown);
         int ty = y + SLIDER_ROW - 5;
         Theme.round(g, sx, ty, sx + sw, ty + 3, Theme.TRACK);
-        if (fx - sx >= 3) Theme.round(g, sx, ty, fx, ty + 3, 0xE6F2F2F2);
+        if (fx - sx >= 3) Theme.round(g, sx, ty, fx, ty + 3, acc());
         Theme.round(g, Math.max(sx, fx - 3), ty - 2, Math.max(sx, fx - 3) + 6, ty + 5, 0xFFFFFFFF);
         int vw = font.width(value);
         g.text(font, trim(label, rw() - 24 - vw), x + 10, y + 2, Theme.TEXT_DIM, false);
@@ -849,8 +866,9 @@ public class ClickGui extends Screen {
         if (mx < wx + SIDE) {
             for (int[] en : sideLayout()) {
                 if (en[0] == 0 || !hover(mx, my, wx + 7, en[1], SIDE - 12, Math.min(16, sideStep - 1))) continue;
-                view = en[0] == 1 ? 1 : en[0] == 2 ? 2 : 0;
+                view = en[0] == 1 ? 1 : en[0] == 2 ? 2 : en[0] == 4 ? 3 : 0;
                 if (en[0] == 3) selectedCat = Category.values()[en[2]];
+                dev.basehunter.modules.misc.MenuSettings.click(1.0f);
                 search = "";
                 listScrollTarget = listScroll = 0;
                 return true;
@@ -873,7 +891,7 @@ public class ClickGui extends Screen {
                         return true;
                     }
                     if (selected != m) { selected = m; setScrollTarget = setScroll = 0; }
-                    if (b == 0) m.toggle();
+                    if (b == 0) { m.toggle(); dev.basehunter.modules.misc.MenuSettings.click(m.isActive() ? 1.2f : 0.9f); }
                     return true;
                 }
                 y += CARD + 3;

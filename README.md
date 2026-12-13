@@ -19,7 +19,9 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
   - Drag the top bar to move the window; drag the bottom-right corner to resize it. Position and size are saved.
   - Type anywhere to search every module; Esc clears the search.
   - Middle-click a module to add it to **Favorites**. **Enabled** lists everything that's on.
-  - **Edit HUD** opens the HUD editor.
+  - **Edit HUD** opens the HUD editor. **Keybinds** lists every module that has a key.
+  - Search also finds modules by their settings (try "range" or "color").
+  - The **Menu** module (Misc) sets the accent colour, opacity, blur, animation speed, click sounds and the open key.
   - Keybind: click it, then press a key or mouse button (Esc cancels). Right-click or Backspace unbinds.
   - "Key mode" switches between Toggle and Hold (on only while held).
   - Right-click a slider to reset it. "Reset settings" restores defaults; "Reset all" also clears the keybind.
@@ -28,6 +30,9 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
   Arrow keys nudge, R resets, Delete hides. The panel on the left turns elements on and off.
 - **Base Map** (M, or `.map`): every chunk you've searched on this server, saved between sessions.
   Scroll to zoom, drag to pan, right-click to drop a waypoint, middle-click to copy coords. Click the legend to hide layers.
+  **Find hotspots** looks through your history for old-chunk islands inside new terrain, old-chunk trails and clusters of
+  recent activity, ranks them, and lists them. Click one to jump there; right-click it to make a waypoint.
+  Chunk Tracker also draws remembered new/old chunks from earlier sessions, fainter (`show-history`).
 - Profiles: `.config save <name>`, `.config load <name>`, `.config list`.
 - Chat commands use the `.` prefix: `.help`, `.t <module>`, `.bind <module> <key|rmb|mmb|mouse4>`, `.unbind <module|all>`, `.hold <module>`, `.reset <module> [all]`, `.panic` / `.panic restore`, `.killfx`, `.coords`, `.set <module> <setting> <value>`,
   `.friend add <name>`, `.wp add <name>`, `.bh list|nearest|goto|resume|convert|stats|folder`.
@@ -36,13 +41,13 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
 | Category | Modules |
 |---|---|
 | Base Hunting | Base Map (search history map, saved per server), Base Finder (structure filter, player traces, base/stash/farm/roof/spawner types, confidence, block ESP), Chunk Tracker (new/old chunks from liquids and palettes, recent activity), Search Pilot (spiral/grid autopilot), Player Radar, Sign Logger, Trail Follower, Event Radar (wither/dragon/thunder coord leaks), Portal Finder, Elytra Guard |
-| Visuals | Nametags, Kill Effect (drag to hell cinematic + Lightning, Firework, Blood Burst, Soul Ascend, Shatter, Black Hole, Tornado, Confetti, Meteor, Ascension, Random), Hole ESP, Trajectories, ESP, Tracers, Map Preview (hover a map to see it), No Render, Free Look, Camera Clip, Block Selection, Break Indicators, Logout Spots, Fullbright, Xray, Freecam, Zoom, No Weather, Breadcrumbs |
+| Visuals | Crosshair (styles, dynamic gap, target colour, cooldown bar), Shulker Preview (hover a shulker to see inside), Nametags, Kill Effect (drag to hell cinematic + Lightning, Firework, Blood Burst, Soul Ascend, Shatter, Black Hole, Tornado, Confetti, Meteor, Ascension, Random), Hole ESP, Trajectories, ESP, Tracers, Map Preview (hover a map to see it), No Render, Free Look, Camera Clip, Block Selection, Break Indicators, Logout Spots, Fullbright, Xray, Freecam, Zoom, No Weather, Breadcrumbs |
 | World | Storage ESP, Search (block finder), Waypoints, Light Overlay (mob spawn spots), Chunk Borders (chunk and region borders) |
 | HUD | Watermark, Module List, Coordinates, Base Stats, Minimap (new/old chunks, finds, players), Target HUD, Armor HUD, Potion Effects, Status Indicators, Notifications, FPS, Speed (with graph), Ping, TPS (with lag warning), CPS, Reach Display, Keystrokes, Inventory HUD, Item Counter, Clock, Server Info, Compass, Nearby Players, Block Info, Chunk Info, Storage Counter. Style (accent, background, corners) is set in the HUD module. |
 | Movement | Elytra Fly, Flight, Speed, Boat Fly, No Fall, Velocity, Step, Spider, Jesus, High Jump, Air Jump, Glide, Blink, Auto Walk, Safe Walk, Parkour, Fast Ladder, Sneak, Auto Sprint, Inventory Move, No Slow, Anti Void, Timer, Long Jump |
 | Combat | Hit Effects (particles, sound, hit marker, damage numbers), Hitboxes (reach colouring, look vectors, reach ring), Auto Crystal (speed presets, hold-right-click mode, crystal lock), Auto Trap, Bow Aimbot, Kill Aura, Trigger Bot, Aim Assist, Criticals, Auto Totem (LiquidBounce-style offhand manager), Auto Armor, Auto Weapon, Surround, Hole Filler, Self Trap |
 | Player | Armor Alert, Auto Mend, Auto Eat, Auto Log, Auto Respawn, Anti AFK, Auto Tool, Fast Place, Chest Stealer, Auto Replenish, Auto Fish, Auto Mine, Scaffold, No Break Delay, Speed Mine, Anti Hunger, Nuker, XCarry, Fake Player |
-| Misc | Quick Actions (keybinds for pearl, XP, offhand totem/gapple, drop stack, waypoint, copy coords, perspective), Panic, Server Guard, Auto Reconnect, Spammer, Middle-Click Friend, Better Chat (timestamps, anti-spam) |
+| Misc | Menu (look of this menu), Quick Actions (keybinds for pearl, XP, offhand totem/gapple, drop stack, waypoint, copy coords, perspective), Panic, Server Guard, Auto Reconnect, Spammer, Middle-Click Friend, Better Chat (timestamps, anti-spam) |
 
 Finds are logged to `.minecraft/basehunter/<server>/`. Settings are saved in `config/basehunter.json`.
 

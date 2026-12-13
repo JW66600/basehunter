@@ -32,6 +32,9 @@ public class BaseMapScreen extends Screen {
     private boolean follow = true, dragging;
     private double lastMx, lastMy;
     private String hoverText;
+    private static java.util.List<dev.basehunter.util.Hotspots.Spot> hotspots = java.util.List.of();
+    private static String hotspotKey;
+    private float listScroll;
     private long openedAt;
 
     public BaseMapScreen() { super(Component.literal("Base Map")); }
@@ -39,6 +42,7 @@ public class BaseMapScreen extends Screen {
     @Override
     protected void init() {
         BaseMap.ensureWorld();
+        if (hotspotKey != null && !hotspotKey.equals(ChunkHistory.currentKey())) hotspots = java.util.List.of();
         if (minecraft.player != null) { camX = minecraft.player.getX(); camZ = minecraft.player.getZ(); }
         openedAt = System.currentTimeMillis();
     }
@@ -121,8 +125,18 @@ public class BaseMapScreen extends Screen {
             g.fill(x - 2, y - 2, x + 3, y + 3, Friends.isFriend(o) ? 0xFF5BE08A : 0xFFFF5C5C);
             if (near(mx, my, x, y, 5)) hoverText = o.getName().getString() + " · " + (int) o.getX() + ", " + (int) o.getZ() + " · " + (int) o.distanceTo(p) + "m";
         }
+        // hotspots
+        for (int i = 0; i < hotspots.size(); i++) {
+            var h = hotspots.get(i);
+            int x = (int) sx(h.x()), y = (int) sy(h.z());
+            int r = 5 + (int) Math.min(10, Math.sqrt(h.chunks()) * zoom / 3);
+            Theme.rborder(g, x - r, y - r, x + r + 1, y + r + 1, r, 0xE000E5FF);
+            g.text(font, String.valueOf(i + 1), x - font.width(String.valueOf(i + 1)) / 2 + 1, y - 3, 0xFF00E5FF, true);
+            if (near(mx, my, x, y, r)) hoverText = "#" + (i + 1) + " " + h.kind() + " · " + h.x() + ", " + h.z() + " · " + h.chunks() + " chunks · " + Math.round(h.newRatio() * 100) + "% new around" + (h.activity() > 0 ? " · " + h.activity() + " activity" : "");
+        }
         // you
         drawPlayerArrow(g, sx(p.getX()), sy(p.getZ()), p.getYRot());
+        drawHotspotPanel(g, mx, my);
 
         drawHud(g, mx, my, seen, newC, oldC, act);
         if (hoverText != null) tooltip(g, hoverText, mx, my);
@@ -214,6 +228,62 @@ public class BaseMapScreen extends Screen {
         g.text(font, help, width - hw - 2, height - 18, 0xFF636368, false);
     }
 
+    private int panelX() { return width - 150; }
+
+    private void drawHotspotPanel(GuiGraphicsExtractor g, int mx, int my) {
+        int x = panelX(), y = 8, w = 142;
+        boolean bh = mx >= x && mx < x + w && my >= y && my < y + 16;
+        Theme.rrect(g, x, y, x + w, y + 16, 6, bh ? 0xF0F4F4F5 : 0xE609090B);
+        Theme.rborder(g, x, y, x + w, y + 16, 6, 0x40FFFFFF);
+        String label = hotspots.isEmpty() ? "Find hotspots" : "Hotspots · " + hotspots.size() + " (refresh)";
+        g.text(font, label, x + (w - font.width(label)) / 2, y + 4, bh ? 0xFF09090B : 0xFFF4F4F5, false);
+        if (hotspots.isEmpty()) return;
+        int top = y + 20, rowH = 22, maxH = height - 50 - top;
+        int h = Math.min(maxH, hotspots.size() * rowH + 4);
+        Theme.rrect(g, x, top, x + w, top + h, 6, 0xE609090B);
+        Theme.rborder(g, x, top, x + w, top + h, 6, 0x26FFFFFF);
+        listScroll = Math.max(0, Math.min(listScroll, hotspots.size() * rowH + 4 - h));
+        g.enableScissor(x, top + 2, x + w, top + h - 2);
+        for (int i = 0; i < hotspots.size(); i++) {
+            var s = hotspots.get(i);
+            int ry = top + 2 + i * rowH - Math.round(listScroll);
+            boolean hv = mx >= x && mx < x + w && my >= ry && my < ry + rowH && my >= top && my < top + h;
+            if (hv) Theme.rrect(g, x + 2, ry, x + w - 2, ry + rowH - 1, 4, 0x18FFFFFF);
+            g.text(font, "§b#" + (i + 1) + " §f" + s.kind(), x + 6, ry + 2, -1, false);
+            g.text(font, "§7" + s.x() + ", " + s.z() + " §8" + s.chunks() + "ch " + Math.round(s.newRatio() * 100) + "%", x + 6, ry + 12, -1, false);
+        }
+        g.disableScissor();
+    }
+
+    /** Handles clicks on the hotspot button and list. Returns true if consumed. */
+    private boolean clickHotspots(double mx, double my, int button) {
+        int x = panelX(), w = 142;
+        if (mx < x || mx >= x + w) return false;
+        if (my >= 8 && my < 24) {
+            int excl = 1000;
+            hotspots = dev.basehunter.util.Hotspots.analyze(ChunkHistory.chunks(), excl);
+            hotspotKey = ChunkHistory.currentKey();
+            dev.basehunter.hud.Notifications.push("Base Map", hotspots.isEmpty() ? "No hotspots yet: explore more" : hotspots.size() + " hotspots found", dev.basehunter.hud.Notifications.Kind.INFO);
+            return true;
+        }
+        if (hotspots.isEmpty()) return false;
+        int top = 28, rowH = 22;
+        int i = (int) ((my - top - 2 + listScroll) / rowH);
+        if (my < top || i < 0 || i >= hotspots.size()) return false;
+        var s = hotspots.get(i);
+        if (button == 1) {
+            String name = "Hotspot " + (i + 1);
+            Waypoints.add(name, Dims.name(minecraft.level), s.x(), minecraft.player.getBlockY(), s.z());
+            dev.basehunter.hud.Notifications.push("Base Map", "Waypoint " + name + " added", dev.basehunter.hud.Notifications.Kind.GOOD);
+        } else {
+            follow = false;
+            camX = s.x();
+            camZ = s.z();
+            zoom = Math.max(zoom, 6);
+        }
+        return true;
+    }
+
     private int legendIndex(double mx, double my) {
         int n = 8, lx = 8, ly = height - 8 - n * 12 - 6;
         if (mx < lx || mx > lx + 92 || my < ly + 4) return -1;
@@ -231,6 +301,7 @@ public class BaseMapScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
+        if (clickHotspots(e.x(), e.y(), e.button())) return true;
         int li = legendIndex(e.x(), e.y());
         if (li >= 0 && e.button() == 0) {
             switch (li) {
@@ -277,6 +348,7 @@ public class BaseMapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
+        if (!hotspots.isEmpty() && mx >= panelX() && my >= 28) { listScroll -= (float) v * 22; return true; }
         double bxBefore = bx(mx), bzBefore = bz(my);
         zoom = Math.max(0.125, Math.min(32, zoom * (v > 0 ? 1.25 : 0.8)));
         if (!follow) {
