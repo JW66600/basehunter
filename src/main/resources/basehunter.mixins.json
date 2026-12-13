@@ -17,7 +17,9 @@
     "HudMixin",
     "EntityRenderDispatcherMixin",
     "PlayerModelMixin",
-    "MultiPlayerGameModeMixin"
+    "MultiPlayerGameModeMixin",
+    "ItemMixin",
+    "BaseSpawnerAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

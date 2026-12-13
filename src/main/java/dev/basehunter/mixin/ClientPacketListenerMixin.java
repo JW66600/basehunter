@@ -20,4 +20,12 @@ public abstract class ClientPacketListenerMixin {
         LevelChunk chunk = mc.level.getChunk(packet.getX(), packet.getZ());
         BaseHunter.EVENT_BUS.post(new ChunkDataEvent(chunk));
     }
+
+    /** Remembers every map picture the server sends, even ones never hovered (item frames, shop menus). */
+    @Inject(method = "handleMapItemData", at = @At("TAIL"))
+    private void basehunter$rememberMap(net.minecraft.network.protocol.game.ClientboundMapItemDataPacket packet, CallbackInfo ci) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null && dev.basehunter.modules.render.MapPreview.on())
+            dev.basehunter.util.maps.MapCache.remember(packet.mapId(), net.minecraft.world.item.MapItem.getSavedData(packet.mapId(), mc.level));
+    }
 }

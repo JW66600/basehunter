@@ -74,6 +74,10 @@ public class BaseHunter implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> Config.save());
         ClientSendMessageEvents.ALLOW_CHAT.register(Commands::onChat);
         HudElementRegistry.addLast(id("hud"), HudRenderer::render);
+        net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback.EVENT.register(data ->
+            data instanceof dev.basehunter.util.maps.MapTooltipData m ? new dev.basehunter.util.maps.ClientMapTooltip(m.id()) : null);
+        net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT.register((stack, context, flag, lines) ->
+            dev.basehunter.modules.render.MapPreview.addInfo(stack, lines));
     }
 
     private static final boolean DEV_SHOT = System.getenv("BASEHUNTER_DEVSHOT") != null;

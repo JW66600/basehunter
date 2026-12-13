@@ -52,6 +52,21 @@ public class ChunkTracker extends Module {
     private final Setting<Boolean> liquidDetection = sgGeneral.add(new BoolSetting.Builder()
         .name("liquid-detection").description("New/old chunk detection using liquid flow updates.").defaultValue(true).build());
 
+    private final Setting<Boolean> strictLiquid = sgGeneral.add(new BoolSetting.Builder()
+        .name("strict-liquid").description("Only count a flowing-liquid update as a new chunk when it flows right out of a source block. Fewer false new chunks.")
+        .defaultValue(true).visible(liquidDetection::get).build());
+
+    private final Setting<Boolean> paletteDetection = sgGeneral.add(new BoolSetting.Builder()
+        .name("palette-detection").description("New/old chunk detection from how the server orders block palettes (1.18+ terrain, overworld). Works on every chunk, not only ones with water or lava.")
+        .defaultValue(true).build());
+
+    private final Setting<Boolean> activityDetection = sgGeneral.add(new BoolSetting.Builder()
+        .name("activity-detection").description("Marks chunks where blocks were mined or broken since the server last loaded them, i.e. someone was here recently.")
+        .defaultValue(true).build());
+
+    private final Setting<Boolean> activityChat = sgGeneral.add(new BoolSetting.Builder()
+        .name("activity-chat").description("Say in chat when a chunk with recent non-mining activity loads.").defaultValue(false).visible(activityDetection::get).build());
+
     private final Setting<Boolean> trails = sgGeneral.add(new BoolSetting.Builder()
         .name("highlight-trails").description("Old chunks surrounded by new chunks get the trail color.").defaultValue(true).build());
 
@@ -98,12 +113,16 @@ public class ChunkTracker extends Module {
         .name("old-color").defaultValue(new SettingColor(40, 255, 40, 40)).visible(showOld::get).build());
     private final Setting<SettingColor> trailColor = sgRender.add(new ColorSetting.Builder()
         .name("trail-color").defaultValue(new SettingColor(0, 200, 255, 90)).visible(trails::get).build());
+    private final Setting<Boolean> showActivity = sgRender.add(new BoolSetting.Builder().name("show-activity").defaultValue(true).build());
+    private final Setting<SettingColor> activityColor = sgRender.add(new ColorSetting.Builder()
+        .name("activity-color").defaultValue(new SettingColor(200, 60, 255, 70)).visible(showActivity::get).build());
     private final Setting<Boolean> showOldGen = sgRender.add(new BoolSetting.Builder().name("show-old-gen").defaultValue(true).build());
     private final Setting<SettingColor> oldGenColor = sgRender.add(new ColorSetting.Builder()
         .name("old-gen-color").defaultValue(new SettingColor(255, 210, 0, 50)).visible(showOldGen::get).build());
 
     private final Map<Long, State> states = new ConcurrentHashMap<>();
     private final Set<Long> oldGen = ConcurrentHashMap.newKeySet();
+    private final Set<Long> activity = ConcurrentHashMap.newKeySet();
     private final Set<Long> loggedTrails = ConcurrentHashMap.newKeySet();
     private Level lastLevel;
 
@@ -124,6 +143,7 @@ public class ChunkTracker extends Module {
     private void clear() {
         states.clear();
         oldGen.clear();
+        activity.clear();
         loggedTrails.clear();
     }
 
@@ -142,6 +162,10 @@ public class ChunkTracker extends Module {
     /** Live view of liquid-based chunk states (packed ChunkPos -> state). */
     public Map<Long, State> states() {
         return states;
+    }
+
+    public boolean hasActivity(int cx, int cz) {
+        return activity.contains(ChunkPos.pack(cx, cz));
     }
 
     public boolean isOldGen(int cx, int cz) {
@@ -163,6 +187,15 @@ public class ChunkTracker extends Module {
         FluidState fluid = state.getFluidState();
         if (fluid.isEmpty() || fluid.isSource()) return;
         long key = ChunkPos.pack(pos);
+        if (states.containsKey(key)) return;
+        if (strictLiquid.get() && mc.level != null) {
+            boolean fromSource = false;
+            for (net.minecraft.core.Direction d : new net.minecraft.core.Direction[]{net.minecraft.core.Direction.EAST,
+                net.minecraft.core.Direction.WEST, net.minecraft.core.Direction.NORTH, net.minecraft.core.Direction.SOUTH, net.minecraft.core.Direction.UP}) {
+                if (mc.level.getBlockState(pos.relative(d)).getFluidState().isSource()) { fromSource = true; break; }
+            }
+            if (!fromSource) return;
+        }
         if (states.putIfAbsent(key, State.NEW) == null) FindStore.newChunks++;
     }
 
@@ -172,6 +205,19 @@ public class ChunkTracker extends Module {
         if (chunk == null || mc.level == null) return;
         long key = chunk.getPos().pack();
         LevelChunkSection[] sections = chunk.getSections();
+
+        if (paletteDetection.get() || activityDetection.get()) {
+            dev.basehunter.util.ChunkForensics.Result r = dev.basehunter.util.ChunkForensics.analyze(chunk, Dims.isOverworld(mc.level));
+            if (paletteDetection.get() && Dims.isOverworld(mc.level) && r.sections() > 0 && !states.containsKey(key)) {
+                State st = r.fresh() ? State.NEW : State.OLD;
+                if (states.putIfAbsent(key, st) == null) { if (st == State.NEW) FindStore.newChunks++; else FindStore.oldChunks++; }
+            }
+            if (activityDetection.get() && r.activity() && activity.add(key) && activityChat.get()) {
+                var cp = chunk.getPos();
+                info("Recent activity at (highlight)%d %d %d(default): removed %s", cp.getMiddleBlockX(), r.activityY(), cp.getMiddleBlockZ(),
+                    dev.basehunter.util.ChunkForensics.names(r.removed(), 4));
+            }
+        }
 
         if (liquidDetection.get() && !states.containsKey(key)) {
             outer:
@@ -249,7 +295,8 @@ public class ChunkTracker extends Module {
                 }
             } else if (s == State.NEW && showNew.get()) c = newColor.get();
             else if (s == State.OLD && showOld.get()) c = oldColor.get();
-            else if (showOldGen.get() && oldGen.contains(key)) c = oldGenColor.get();
+            if (showActivity.get() && activity.contains(key)) c = activityColor.get();
+            else if (showOldGen.get() && oldGen.contains(key) && c == null) c = oldGenColor.get();
 
             if (c == null) continue;
             double x1 = cx << 4, z1 = cz << 4;
@@ -259,6 +306,6 @@ public class ChunkTracker extends Module {
 
     @Override
     public String getInfoString() {
-        return states.size() + "/" + oldGen.size();
+        return states.size() + "/" + oldGen.size() + (activity.isEmpty() ? "" : " §d" + activity.size());
     }
 }

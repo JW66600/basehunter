@@ -26,8 +26,8 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
 ## Modules
 | Category | Modules |
 |---|---|
-| Base Hunting | Base Finder (structure filter, base/stash/farm/roof types, confidence, block ESP), Chunk Tracker (new/old chunks), Search Pilot (spiral/grid autopilot), Player Radar, Sign Logger, Trail Follower, Event Radar (wither/dragon/thunder coord leaks), Portal Finder, Elytra Guard |
-| Render | HUD, Nametags, Kill Effect, Hole ESP, Trajectories, ESP, Tracers, Storage ESP, Search (block finder), Logout Spots, Fullbright, Xray, Freecam, Zoom, No Weather, Waypoints, Breadcrumbs |
+| Base Hunting | Base Finder (structure filter, player traces, base/stash/farm/roof/spawner types, confidence, block ESP), Chunk Tracker (new/old chunks from liquids and palettes, recent activity), Search Pilot (spiral/grid autopilot), Player Radar, Sign Logger, Trail Follower, Event Radar (wither/dragon/thunder coord leaks), Portal Finder, Elytra Guard |
+| Render | HUD, Nametags, Kill Effect, Hole ESP, Trajectories, ESP, Tracers, Storage ESP, Search (block finder), Map Preview (hover a map to see it), Logout Spots, Fullbright, Xray, Freecam, Zoom, No Weather, Waypoints, Breadcrumbs |
 | Movement | Elytra Fly, Flight, Speed, Boat Fly, No Fall, Velocity, Step, Spider, Jesus, High Jump, Air Jump, Glide, Blink, Auto Walk, Safe Walk, Parkour, Fast Ladder, Sneak, Auto Sprint |
 | Combat | Auto Crystal (speed presets, hold-right-click mode, crystal lock), Auto Trap, Bow Aimbot, Kill Aura, Trigger Bot, Aim Assist, Criticals, Auto Totem (LiquidBounce-style offhand manager), Auto Armor, Auto Weapon, Surround |
 | Player | Armor Alert, Auto Mend, Auto Eat, Auto Log, Auto Respawn, Anti AFK, Auto Tool, Fast Place, Chest Stealer, Auto Replenish, Auto Fish, Auto Mine, Scaffold, No Break Delay |
@@ -51,6 +51,16 @@ Use this only on servers that allow hacked clients (anarchy servers). On normal 
 - **Scoring:** chunks are scored on player-made blocks. Each block type levels off, so one big wall can't fake a base. Variety, written signs, blocks on the nether roof and tamed, name-tagged or chested animals all add score.
 - **Structure filter:** villages, trial chambers, ancient cities, strongholds, mineshafts, bastions, end cities, ruined portals, monuments, ruins and jungle temples are recognised by their signature blocks. The blocks they generate with are ignored, and a find a structure explains is withdrawn as a false alarm.
 - **Grouping:** neighbouring chunks join into one base. The reported spot is the real centre of the blocks, including Y. Each find gets a type (stash, farm, roof base, portal, base, or "mega" for big ones) and a confidence percentage, and it updates when more of the base loads in.
-- **Block ESP:** suspicious blocks are outlined through walls, with neighbours merged into one shape. Colours: storage orange, redstone white, valuables cyan, build grey, portals purple.
+- **Player traces:** signs a player was there, even without obvious blocks:
+  - deepslate or basalt lying sideways (terrain always generates it upright);
+  - spawners that were placed (no dungeon, mineshaft or fortress around them), activated (their timer moved, so someone was within 16 blocks) or lit with torches;
+  - straight dug tunnels underground;
+  - blocks removed since the server last loaded the chunk, read from the chunk's block palette;
+  - villagers that have been traded with;
+  - ender pearls hanging in stasis chambers.
+
+  Finds can be typed spawner base, hidden base, tunnels, stasis or recent activity. Several of these ideas come from Trouser-Streak's ActivatedSpawnerDetector and NewerNewChunks.
+- **Block ESP:** suspicious blocks are outlined through walls, with neighbours merged into one shape. Colours: storage orange, redstone white, valuables cyan, build grey, portals purple, traces pink.
+- **Chunk Tracker:** new/old chunks come from strict liquid flow plus palette order (works on every 1.18+ chunk, not only ones with water). Chunks with recent block removals are shaded purple.
 - **HUD:** lists the 3 nearest finds with a direction arrow and distance.
 - **Smooth scanning:** scans are spread across ticks (`scan-budget-ms`) so the game doesn't stutter.

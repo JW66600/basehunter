@@ -36,6 +36,15 @@ import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.RotatedPillarBlock;
+import net.minecraft.world.level.block.entity.SpawnerBlockEntity;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.projectile.throwableitemprojectile.ThrownEnderpearl;
+import dev.basehunter.mixin.BaseSpawnerAccessor;
+import dev.basehunter.util.ChunkForensics;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -50,6 +59,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  *   they generate with, so they stop showing up as false bases.</li>
  *   <li>Extra evidence: signs with writing, anything on the nether roof, tamed / name-tagged / chested animals,
  *   variety of player blocks.</li>
+ *   <li>Player traces: sideways deepslate/basalt, placed / activated / lit spawners, dug tunnels, blocks removed since
+ *   the chunk last loaded (palette), traded villagers, stasis pearls.</li>
  *   <li>Joins neighbouring chunks into one base, gives its real centre (x, y, z from the blocks themselves),
  *   a type (stash, farm, roof base, portal, base) and a confidence, and updates the find when it turns out bigger.</li>
  *   <li>Block ESP outlines every suspicious block through walls, merged into clean shapes and coloured by type.</li>
@@ -59,10 +70,11 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class BaseFinder extends Module {
     public enum EspMode { Off, BasesOnly, AllSuspicious }
 
-    private static final int CAT_STORAGE = 0, CAT_REDSTONE = 1, CAT_VALUABLE = 2, CAT_BUILD = 3, CAT_PORTAL = 4, CATS = 5;
+    private static final int CAT_STORAGE = 0, CAT_REDSTONE = 1, CAT_VALUABLE = 2, CAT_BUILD = 3, CAT_PORTAL = 4, CAT_TRACE = 5, CATS = 6;
 
     private final SettingGroup sgDetect = settings.getDefaultGroup();
     private final SettingGroup sgAccuracy = settings.createGroup("Accuracy");
+    private final SettingGroup sgTraces = settings.createGroup("Player Traces");
     private final SettingGroup sgEsp = settings.createGroup("Block ESP");
     private final SettingGroup sgBlocks = settings.createGroup("Blocks");
     private final SettingGroup sgEntities = settings.createGroup("Entities");
@@ -101,6 +113,33 @@ public class BaseFinder extends Module {
     private final Setting<Integer> scanBudget = sgAccuracy.add(new IntSetting.Builder().name("scan-budget-ms")
         .description("Max milliseconds per tick spent scanning chunks. Lower = smoother, higher = faster scans.").defaultValue(3).range(1, 20).build());
 
+    // ---- Player traces ----
+    private final Setting<Boolean> rotatedTrace = sgTraces.add(new BoolSetting.Builder().name("rotated-deepslate")
+        .description("Deepslate or basalt lying sideways. Terrain always generates it upright, so sideways = placed by a player (hidden underground bases).").defaultValue(true).build());
+    private final Setting<Integer> rotatedWeight = sgTraces.add(new IntSetting.Builder().name("rotated-weight")
+        .description("Max score a chunk gets from sideways deepslate.").defaultValue(30).range(0, 100).visible(rotatedTrace::get).build());
+    private final Setting<Boolean> spawnerTrace = sgTraces.add(new BoolSetting.Builder().name("spawners")
+        .description("Placed spawners (no dungeon/mineshaft/fortress around them), spawners a player has been near, and spawners lit up with torches.").defaultValue(true).build());
+    private final Setting<Integer> placedSpawnerWeight = sgTraces.add(new IntSetting.Builder().name("placed-spawner-weight").defaultValue(30).range(0, 100).visible(spawnerTrace::get).build());
+    private final Setting<Integer> activeSpawnerWeight = sgTraces.add(new IntSetting.Builder().name("activated-spawner-weight")
+        .description("A natural spawner whose timer moved, so a player was within 16 blocks of it at some point.").defaultValue(6).range(0, 50).visible(spawnerTrace::get).build());
+    private final Setting<Integer> litSpawnerWeight = sgTraces.add(new IntSetting.Builder().name("lit-spawner-weight")
+        .description("An activated spawner with torches/lights right next to it (disabled or turned into a farm).").defaultValue(15).range(0, 50).visible(spawnerTrace::get).build());
+    private final Setting<Boolean> tunnelTrace = sgTraces.add(new BoolSetting.Builder().name("tunnels")
+        .description("Straight dug tunnels (1-2 wide, 2-3 tall) underground. Caves are never that straight.").defaultValue(true).build());
+    private final Setting<Integer> tunnelLength = sgTraces.add(new IntSetting.Builder().name("tunnel-min-length").defaultValue(10).range(5, 40).visible(tunnelTrace::get).build());
+    private final Setting<Integer> tunnelWeight = sgTraces.add(new IntSetting.Builder().name("tunnel-weight")
+        .description("Max score a chunk gets from tunnels. Kept low so a lone travel tunnel isn't a base, but a tunnel network is.").defaultValue(20).range(0, 100).visible(tunnelTrace::get).build());
+    private final Setting<Boolean> activityTrace = sgTraces.add(new BoolSetting.Builder().name("recent-activity")
+        .description("Blocks removed since the server last loaded the chunk (read from its block palette): someone was here recently.").defaultValue(true).build());
+    private final Setting<Integer> activityWeight = sgTraces.add(new IntSetting.Builder().name("activity-weight").defaultValue(20).range(0, 100).visible(activityTrace::get).build());
+    private final Setting<Integer> minedOreWeight = sgTraces.add(new IntSetting.Builder().name("mined-ore-weight")
+        .description("Same, but for ores only (someone mining).").defaultValue(4).range(0, 50).visible(activityTrace::get).build());
+    private final Setting<Integer> villagerWeight = sgTraces.add(new IntSetting.Builder().name("traded-villager-weight")
+        .description("Villagers above novice level have been traded with (trading halls).").defaultValue(6).range(0, 50).build());
+    private final Setting<Integer> stasisWeight = sgTraces.add(new IntSetting.Builder().name("stasis-pearl-weight")
+        .description("An ender pearl hanging still in a stasis chamber.").defaultValue(25).range(0, 100).build());
+
     // ---- Block ESP ----
     private final Setting<EspMode> espMode = sgEsp.add(new EnumSetting.Builder<EspMode>().name("block-esp")
         .description("Outline suspicious blocks through walls. BasesOnly: only inside reported bases.").defaultValue(EspMode.AllSuspicious).build());
@@ -120,6 +159,8 @@ public class BaseFinder extends Module {
     private final Setting<SettingColor> cBuild = sgEsp.add(new ColorSetting.Builder().name("build-color").defaultValue(new SettingColor(150, 150, 150, 200)).build());
     private final Setting<Boolean> espPortal = sgEsp.add(new BoolSetting.Builder().name("portals").defaultValue(true).build());
     private final Setting<SettingColor> cPortal = sgEsp.add(new ColorSetting.Builder().name("portal-color").defaultValue(new SettingColor(170, 90, 255, 255)).build());
+    private final Setting<Boolean> espTrace = sgEsp.add(new BoolSetting.Builder().name("traces").description("Sideways deepslate, suspicious spawners and dug tunnels.").defaultValue(true).build());
+    private final Setting<SettingColor> cTrace = sgEsp.add(new ColorSetting.Builder().name("trace-color").defaultValue(new SettingColor(255, 70, 200, 255)).build());
 
     // ---- Blocks ----
     private final Setting<List<Block>> highBlocks = sgBlocks.add(new BlockListSetting.Builder().name("high-value-blocks")
@@ -179,7 +220,6 @@ public class BaseFinder extends Module {
         SIGNATURES.put(Blocks.REINFORCED_DEEPSLATE, Struct.ANCIENT_CITY);
         SIGNATURES.put(Blocks.END_PORTAL_FRAME, Struct.STRONGHOLD);
         SIGNATURES.put(Blocks.INFESTED_STONE_BRICKS, Struct.STRONGHOLD);
-        SIGNATURES.put(Blocks.SPAWNER, Struct.DUNGEON);
         SIGNATURES.put(Blocks.GILDED_BLACKSTONE, Struct.BASTION);
         SIGNATURES.put(Blocks.CRYING_OBSIDIAN, Struct.RUINED_PORTAL);
         SIGNATURES.put(Blocks.PRISMARINE_BRICKS, Struct.MONUMENT);
@@ -219,6 +259,17 @@ public class BaseFinder extends Module {
         int structs;
         int signs; long signX, signY, signZ;
         int roof; long roofX, roofY, roofZ;
+        int rot; long rotX, rotY, rotZ;
+        int tunnels, tunnelCells; long tunX, tunY, tunZ, tunLen;
+        int placedSp, activeSp, litSp; long spX, spY, spZ; int spN;
+        ChunkForensics.Result forensics;
+        long[] trace = new long[16];
+        int tn;
+
+        void addTrace(long p) {
+            if (tn == trace.length) trace = Arrays.copyOf(trace, tn * 2);
+            if (tn < 4096) trace[tn++] = p;
+        }
         long[] pos = new long[64];
         Block[] blocks = new Block[64];
         int n;
@@ -237,9 +288,10 @@ public class BaseFinder extends Module {
     private final class Acc {
         double score, wx, wy, wz, w, blockPoints;
         final double[] cat = new double[CATS];
-        double roofPts, signPts, entityPts;
+        double roofPts, signPts, entityPts, rotPts, tunnelPts, spawnerPts, activityPts;
         final Map<Block, Integer> counts = new HashMap<>();
-        int signs, roof, filtered;
+        final Set<Block> removed = new HashSet<>();
+        int signs, roof, filtered, rot, tunnels, placedSp, activeSp, litSp, minedOres, villagers, pearls;
 
         void point(double x, double y, double z, double weight) {
             wx += x * weight; wy += y * weight; wz += z * weight; w += weight;
@@ -249,7 +301,9 @@ public class BaseFinder extends Module {
     private record BaseRec(String dim, Set<Long> chunks, FindStore.Find[] find, boolean adopted) {}
 
     private final Map<Long, ChunkInfo> infos = new HashMap<>();
-    private final Map<Long, double[]> entityScores = new HashMap<>(); // chunk -> [score, sumX, sumY, sumZ]
+    private final Map<Long, double[]> entityScores = new HashMap<>(); // chunk -> [score, sumX, sumY, sumZ, villagers, pearls]
+    private final Map<Long, ChunkForensics.Result> forensics = new HashMap<>();
+    private final Map<Long, Integer> spawnerFirstDelay = new HashMap<>();
     private final Map<Block, Integer> weights = new HashMap<>();
     private final Map<Block, Integer> cats = new HashMap<>();
     private final Set<Block> interest = new HashSet<>();
@@ -281,7 +335,11 @@ public class BaseFinder extends Module {
         if (mc.level != null && mc.player != null) {
             int r = mc.options.renderDistance().get();
             ChunkPos c = mc.player.chunkPosition();
-            for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) enqueue(ChunkPos.pack(c.x() + x, c.z() + z));
+            for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) {
+                LevelChunk lc = mc.level.getChunkSource().getChunk(c.x() + x, c.z() + z, false);
+                if (lc != null) analyze(lc);
+                enqueue(ChunkPos.pack(c.x() + x, c.z() + z));
+            }
         }
     }
 
@@ -299,6 +357,8 @@ public class BaseFinder extends Module {
     private void clearScan() {
         infos.clear();
         entityScores.clear();
+        forensics.clear();
+        spawnerFirstDelay.clear();
         scanned.clear();
         pendingEval.clear();
         queue.clear();
@@ -342,7 +402,18 @@ public class BaseFinder extends Module {
 
     @EventHandler
     private void onChunkData(ChunkDataEvent event) {
+        if (event.chunk() == null || mc.level == null) return;
+        analyze(event.chunk());
         enqueue(event.chunk().getPos().pack());
+    }
+
+    /** Palette reading has to happen right when the chunk arrives. */
+    private void analyze(LevelChunk chunk) {
+        if (!activityTrace.get()) return;
+        ChunkForensics.Result r = ChunkForensics.analyze(chunk, Dims.isOverworld(mc.level));
+        long key = chunk.getPos().pack();
+        if (r.activity() || !r.removedOres().isEmpty()) forensics.put(key, r);
+        else forensics.remove(key);
     }
 
     @EventHandler
@@ -447,7 +518,7 @@ public class BaseFinder extends Module {
             if (section == null || section.hasOnlyAir()) continue;
             int by = chunk.getSectionYFromSectionIndex(i) << 4;
             boolean roof = nether && by >= 128;
-            if (!roof && !section.maybeHas(s -> interest.contains(s.getBlock()))) continue;
+            if (!roof && !section.maybeHas(s -> interest.contains(s.getBlock()) || rotated(s))) continue;
 
             for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
                 BlockState state = section.getBlockState(x, y, z);
@@ -456,6 +527,11 @@ public class BaseFinder extends Module {
                 int wx = bx + x, wy = by + y, wz = bz + z;
                 if (roof && block != Blocks.BEDROCK) {
                     ci.roof++; ci.roofX += wx; ci.roofY += wy; ci.roofZ += wz;
+                }
+                if (rotated(state)) {
+                    ci.rot++; ci.rotX += wx; ci.rotY += wy; ci.rotZ += wz;
+                    ci.addTrace(BlockPos.asLong(wx, wy, wz));
+                    continue;
                 }
                 if (!interest.contains(block)) continue;
                 long[] c = ci.counts.computeIfAbsent(block, b -> new long[4]);
@@ -475,13 +551,143 @@ public class BaseFinder extends Module {
             if (be instanceof SignBlockEntity sign && hasWriting(sign)) {
                 BlockPos p = be.getBlockPos();
                 ci.signs++; ci.signX += p.getX(); ci.signY += p.getY(); ci.signZ += p.getZ();
+            } else if (be instanceof SpawnerBlockEntity sp) {
+                checkSpawner(sp, ci, nether);
             }
         }
 
-        boolean any = ci.n > 0 || ci.structs != 0 || ci.signs > 0 || ci.roof > 0;
+        if (tunnelTrace.get() && !end) scanTunnels(chunk, ci, nether);
+        ci.forensics = activityTrace.get() ? forensics.get(key) : null;
+
+        boolean any = ci.n > 0 || ci.structs != 0 || ci.signs > 0 || ci.roof > 0 || ci.rot > 0 || ci.tunnels > 0
+            || ci.placedSp + ci.activeSp > 0 || ci.forensics != null;
         if (any) infos.put(key, ci);
         else if (infos.remove(key) != null) return true;
         return any;
+    }
+
+    // ---- Player traces ----
+
+    private boolean rotated(BlockState s) {
+        if (!rotatedTrace.get()) return false;
+        if (!s.is(Blocks.DEEPSLATE) && !s.is(Blocks.BASALT)) return false;
+        return s.getValue(RotatedPillarBlock.AXIS) != Direction.Axis.Y;
+    }
+
+    private static final Set<Block> SPAWNER_COMPANIONS = Set.of(Blocks.MOSSY_COBBLESTONE, Blocks.COBWEB, Blocks.RAIL,
+        Blocks.OAK_FENCE, Blocks.DARK_OAK_FENCE, Blocks.MOSSY_STONE_BRICKS, Blocks.CRACKED_STONE_BRICKS,
+        Blocks.INFESTED_STONE_BRICKS, Blocks.END_PORTAL_FRAME, Blocks.NETHER_BRICKS, Blocks.NETHER_BRICK_FENCE,
+        Blocks.POLISHED_BLACKSTONE_BRICKS, Blocks.CRACKED_POLISHED_BLACKSTONE_BRICKS, Blocks.GILDED_BLACKSTONE);
+
+    private static final Set<Block> LIGHTS = Set.of(Blocks.TORCH, Blocks.WALL_TORCH, Blocks.SOUL_TORCH, Blocks.SOUL_WALL_TORCH,
+        Blocks.REDSTONE_TORCH, Blocks.REDSTONE_WALL_TORCH, Blocks.LANTERN, Blocks.SOUL_LANTERN, Blocks.GLOWSTONE,
+        Blocks.SHROOMLIGHT, Blocks.SEA_LANTERN, Blocks.JACK_O_LANTERN, Blocks.CAMPFIRE, Blocks.SOUL_CAMPFIRE,
+        Blocks.OCHRE_FROGLIGHT, Blocks.VERDANT_FROGLIGHT, Blocks.PEARLESCENT_FROGLIGHT, Blocks.END_ROD);
+
+    private void checkSpawner(SpawnerBlockEntity sp, ChunkInfo ci, boolean nether) {
+        if (!spawnerTrace.get()) return;
+        BlockPos p = sp.getBlockPos();
+        int cx = p.getX() >> 4, cz = p.getZ() >> 4;
+        boolean neighboursLoaded = mc.level.hasChunk(cx - 1, cz) && mc.level.hasChunk(cx + 1, cz)
+            && mc.level.hasChunk(cx, cz - 1) && mc.level.hasChunk(cx, cz + 1);
+        int companions = 0, lights = 0;
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        for (int dx = -4; dx <= 4; dx++) for (int dy = -3; dy <= 3; dy++) for (int dz = -4; dz <= 4; dz++) {
+            Block b = mc.level.getBlockState(m.set(p.getX() + dx, p.getY() + dy, p.getZ() + dz)).getBlock();
+            if (SPAWNER_COMPANIONS.contains(b)) companions++;
+            if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2 && Math.abs(dz) <= 2 && LIGHTS.contains(b)) lights++;
+        }
+        // Unloaded neighbours read as air, so only call it "placed" when we could see the whole room.
+        boolean natural = companions >= 3 || !neighboursLoaded;
+        if (natural) ci.structs |= 1 << Struct.DUNGEON.ordinal();
+
+        // The timer changes as soon as WE get within 16 blocks, so judge it by the value from when it first loaded.
+        int delay = spawnerFirstDelay.computeIfAbsent(p.asLong(), k -> ((BaseSpawnerAccessor) sp.getSpawner()).basehunter$getSpawnDelay());
+        boolean activated = delay != 20 && !(nether && delay == 0);
+        boolean lit = activated && lights > 0;
+
+        boolean counted = false;
+        if (!natural) { ci.placedSp++; counted = true; }
+        if (activated) { ci.activeSp++; counted = true; }
+        if (lit) ci.litSp++;
+        if (counted) {
+            ci.spX += p.getX(); ci.spY += p.getY(); ci.spZ += p.getZ(); ci.spN++;
+            ci.addTrace(p.asLong());
+        }
+    }
+
+    private BlockState st(LevelChunk chunk, BlockPos.MutableBlockPos m, int x, int y, int z) {
+        m.set(x, y, z);
+        if ((x >> 4) == chunk.getPos().x() && (z >> 4) == chunk.getPos().z()) return chunk.getBlockState(m);
+        return mc.level.getBlockState(m);
+    }
+
+    private static boolean open(BlockState s) {
+        if (s.isAir()) return true;
+        if (!s.getFluidState().isEmpty()) return false;
+        if (s.is(Blocks.LADDER) || s.is(Blocks.SCAFFOLDING)) return true;
+        return s.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+    }
+
+    private static boolean solid(BlockState s) {
+        return !open(s) && s.getFluidState().isEmpty();
+    }
+
+    /** Height (2-3) and width (1-2) of a clean tunnel cross-section starting at x,y,z, packed as h*10+w, or 0. */
+    private int section(LevelChunk c, BlockPos.MutableBlockPos m, int x, int y, int z, boolean alongX) {
+        int px = alongX ? 0 : 1, pz = alongX ? 1 : 0; // perpendicular step
+        if (!open(st(c, m, x, y, z)) || !solid(st(c, m, x, y - 1, z))) return 0;
+        int h = 1;
+        while (h <= 3 && open(st(c, m, x, y + h, z))) h++;
+        if (h < 2 || h > 3 || !solid(st(c, m, x, y + h, z))) return 0;
+        for (int w = 1; w <= 2; w++) {
+            boolean ok = true;
+            // left wall
+            for (int dy = 0; dy < h && ok; dy++) if (!solid(st(c, m, x - px, y + dy, z - pz))) ok = false;
+            if (!ok) return 0;
+            // columns 2..w must be open with floor and ceiling
+            for (int i = 1; i < w && ok; i++) {
+                int ax = x + px * i, az = z + pz * i;
+                if (!solid(st(c, m, ax, y - 1, az)) || !solid(st(c, m, ax, y + h, az))) ok = false;
+                for (int dy = 0; dy < h && ok; dy++) if (!open(st(c, m, ax, y + dy, az))) ok = false;
+            }
+            if (!ok) continue;
+            // right wall
+            boolean right = true;
+            for (int dy = 0; dy < h && right; dy++) if (!solid(st(c, m, x + px * w, y + dy, z + pz * w))) right = false;
+            if (right) return h * 10 + w;
+        }
+        return 0;
+    }
+
+    private void scanTunnels(LevelChunk chunk, ChunkInfo ci, boolean nether) {
+        BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();
+        int bx = chunk.getPos().getMinBlockX(), bz = chunk.getPos().getMinBlockZ();
+        int minY = mc.level.getMinY() + 5, minLen = tunnelLength.get();
+        for (int lx = 0; lx < 16; lx++) for (int lz = 0; lz < 16; lz++) {
+            int top = nether ? 118 : Math.min(100, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, lx, lz) - 8);
+            int x = bx + lx, z = bz + lz;
+            for (int y = minY; y < top; y++) {
+                if (!open(st(chunk, m, x, y, z))) continue;
+                for (int axis = 0; axis < 2; axis++) {
+                    boolean alongX = axis == 0;
+                    int dx = alongX ? 1 : 0, dz = alongX ? 0 : 1;
+                    int sec = section(chunk, m, x, y, z, alongX);
+                    if (sec == 0 || section(chunk, m, x - dx, y, z - dz, alongX) == sec) continue; // not the start of a run
+                    int len = 1;
+                    while (len < 64 && section(chunk, m, x + dx * len, y, z + dz * len, alongX) == sec) len++;
+                    if (len < minLen) continue;
+                    int h = sec / 10, w = sec % 10;
+                    ci.tunnels++;
+                    ci.tunnelCells += len * h * w;
+                    ci.tunLen += len;
+                    ci.tunX += (long) (x + dx * len / 2) * len; ci.tunY += (long) y * len; ci.tunZ += (long) (z + dz * len / 2) * len;
+                    int px = alongX ? 0 : 1, pz = alongX ? 1 : 0;
+                    for (int i = 0; i < len; i++) for (int j = 0; j < w; j++) for (int dy = 0; dy < h; dy++)
+                        ci.addTrace(BlockPos.asLong(x + dx * i + px * j, y + dy, z + dz * i + pz * j));
+                }
+            }
+        }
     }
 
     private static boolean hasWriting(SignBlockEntity s) {
@@ -499,11 +705,17 @@ public class BaseFinder extends Module {
             if (e instanceof TamableAnimal t && t.isTame()) w += tamedWeight.get();
             if (e instanceof net.minecraft.world.entity.animal.equine.AbstractChestedHorse h && h.hasChest()) w += chestedWeight.get();
             if (e.hasCustomName()) w += namedWeight.get();
+            boolean traded = e instanceof Villager v && v.getVillagerData().level() > 1;
+            boolean pearl = e instanceof ThrownEnderpearl && e.getDeltaMovement().lengthSqr() < 0.0025;
+            if (traded) w += villagerWeight.get();
+            if (pearl) w += stasisWeight.get();
             if (w == 0) continue;
             ChunkPos cp = e.chunkPosition();
             if (Math.hypot(cp.getMiddleBlockX(), cp.getMiddleBlockZ()) < minSpawnDistance.get()) continue;
-            double[] d = entityScores.computeIfAbsent(cp.pack(), k -> new double[4]);
+            double[] d = entityScores.computeIfAbsent(cp.pack(), k -> new double[6]);
             d[0] += w; d[1] += e.getX() * w; d[2] += e.getY() * w; d[3] += e.getZ() * w;
+            if (traded) d[4]++;
+            if (pearl) d[5]++;
         }
     }
 
@@ -512,6 +724,9 @@ public class BaseFinder extends Module {
         int keep = Math.max(48, mc.options.renderDistance().get() + 16);
         scanned.removeIf(k -> Math.max(Math.abs(ChunkPos.getX(k) - c.x()), Math.abs(ChunkPos.getZ(k) - c.z())) > keep);
         if (infos.entrySet().removeIf(e -> Math.max(Math.abs(ChunkPos.getX(e.getKey()) - c.x()), Math.abs(ChunkPos.getZ(e.getKey()) - c.z())) > keep)) espDirty = true;
+        forensics.keySet().removeIf(k -> Math.max(Math.abs(ChunkPos.getX(k) - c.x()), Math.abs(ChunkPos.getZ(k) - c.z())) > keep);
+        int bx = mc.player.getBlockX(), bz = mc.player.getBlockZ(), far = keep * 16;
+        spawnerFirstDelay.keySet().removeIf(k -> Math.abs(BlockPos.getX(k) - bx) > far || Math.abs(BlockPos.getZ(k) - bz) > far);
     }
 
     // ---- Scoring ----
@@ -571,7 +786,25 @@ public class BaseFinder extends Module {
             double vb = Math.max(0, variety - 2) * diversityBonus.get();
             double sp = signWeight.get() * 6 * (1 - Math.exp(-ci.signs / 6.0));
             double rp = roofWeight.get() * 40 * (1 - Math.exp(-ci.roof / 40.0));
-            score += vb + sp + rp;
+            double rot = rotatedWeight.get() * (1 - Math.exp(-ci.rot / 6.0));
+            double tun = tunnelWeight.get() * (1 - Math.exp(-ci.tunnelCells / 40.0));
+            double spw = Math.min(120, placedSpawnerWeight.get() * ci.placedSp + activeSpawnerWeight.get() * ci.activeSp + litSpawnerWeight.get() * ci.litSp);
+            double act = 0;
+            ChunkForensics.Result fr = ci.forensics;
+            if (fr != null) act = activityWeight.get() * (1 - Math.exp(-fr.removed().size() / 3.0)) + minedOreWeight.get() * (1 - Math.exp(-fr.removedOres().size() / 3.0));
+            score += vb + sp + rp + rot + tun + spw + act;
+            if (acc != null) {
+                acc.rotPts += rot; acc.tunnelPts += tun; acc.spawnerPts += spw; acc.activityPts += act;
+                acc.rot += ci.rot; acc.tunnels += ci.tunnels; acc.placedSp += ci.placedSp; acc.activeSp += ci.activeSp; acc.litSp += ci.litSp;
+                if (ci.rot > 0) acc.point(ci.rotX / (double) ci.rot, ci.rotY / (double) ci.rot, ci.rotZ / (double) ci.rot, rot);
+                if (ci.tunLen > 0 && tun > 0) acc.point(ci.tunX / (double) ci.tunLen, ci.tunY / (double) ci.tunLen, ci.tunZ / (double) ci.tunLen, tun);
+                if (ci.spN > 0) acc.point(ci.spX / (double) ci.spN, ci.spY / (double) ci.spN, ci.spZ / (double) ci.spN, spw);
+                if (fr != null) {
+                    acc.removed.addAll(fr.removed());
+                    acc.minedOres += fr.removedOres().size();
+                    acc.point((cx << 4) + 8, fr.activityY() == 0 ? 64 : fr.activityY(), (cz << 4) + 8, act);
+                }
+            }
             if (acc != null) {
                 acc.signs += ci.signs; acc.roof += ci.roof; acc.signPts += sp; acc.roofPts += rp;
                 if (ci.signs > 0) acc.point(ci.signX / (double) ci.signs, ci.signY / (double) ci.signs, ci.signZ / (double) ci.signs, sp);
@@ -580,7 +813,10 @@ public class BaseFinder extends Module {
         }
         if (ent != null) {
             score += ent[0];
-            if (acc != null) { acc.entityPts += ent[0]; acc.point(ent[1] / ent[0], ent[2] / ent[0], ent[3] / ent[0], ent[0]); }
+            if (acc != null) {
+                acc.entityPts += ent[0]; acc.point(ent[1] / ent[0], ent[2] / ent[0], ent[3] / ent[0], ent[0]);
+                if (ent.length > 5) { acc.villagers += (int) ent[4]; acc.pearls += (int) ent[5]; }
+            }
         }
         if (acc != null) acc.score += score;
         return score;
@@ -650,6 +886,11 @@ public class BaseFinder extends Module {
     private String baseType(Acc a) {
         double bp = Math.max(1, a.blockPoints);
         if (a.roofPts >= a.score * 0.4) return "roof base";
+        if (a.spawnerPts >= a.score * 0.4 && (a.placedSp > 0 || a.litSp > 0)) return "spawner base";
+        if (a.pearls > 0 && a.entityPts >= a.score * 0.3) return "stasis";
+        if (a.rotPts >= a.score * 0.4) return "hidden base";
+        if (a.tunnelPts >= a.score * 0.5) return "tunnels";
+        if (a.activityPts >= a.score * 0.5) return "recent activity";
         if (a.cat[CAT_STORAGE] >= bp * 0.45 && a.cat[CAT_STORAGE] >= highWeight.get() * 3) return "stash";
         if (a.cat[CAT_REDSTONE] >= bp * 0.45) return "farm";
         if (a.cat[CAT_PORTAL] >= bp * 0.5) return "portal";
@@ -660,7 +901,8 @@ public class BaseFinder extends Module {
         double c = 1 - Math.exp(-1.1 * a.score / threshold.get());
         if (a.filtered != 0) c *= 0.85;
         int distinct = a.counts.size();
-        if (distinct <= 1 && a.signs == 0 && a.entityPts == 0) c *= 0.75; // one block type only: could be a natural fluke
+        boolean traces = a.rot > 0 || a.placedSp > 0 || a.litSp > 0 || !a.removed.isEmpty();
+        if (distinct <= 1 && a.signs == 0 && a.entityPts == 0 && !traces) c *= 0.75; // one block type only: could be a natural fluke
         return (int) Math.round(Mth.clamp(c, 0, 0.99) * 100);
     }
 
@@ -724,6 +966,18 @@ public class BaseFinder extends Module {
         }
         if (a.signs > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.signs).append(" written sign").append(a.signs > 1 ? "s" : "");
         if (a.roof > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.roof).append(" blocks on nether roof");
+        if (a.rot > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.rot).append(" sideways deepslate/basalt");
+        if (a.placedSp + a.activeSp > 0) {
+            sb.append(sb.isEmpty() ? "" : ", ").append("spawners:");
+            if (a.placedSp > 0) sb.append(" ").append(a.placedSp).append(" placed");
+            if (a.activeSp > 0) sb.append(" ").append(a.activeSp).append(" activated");
+            if (a.litSp > 0) sb.append(" ").append(a.litSp).append(" lit");
+        }
+        if (a.tunnels > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.tunnels).append(" dug tunnel").append(a.tunnels > 1 ? "s" : "");
+        if (!a.removed.isEmpty()) sb.append(sb.isEmpty() ? "" : ", ").append("recently removed ").append(ChunkForensics.names(a.removed, 3));
+        if (a.minedOres > 0) sb.append(sb.isEmpty() ? "" : ", ").append("ores mined recently");
+        if (a.villagers > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.villagers).append(" traded villager").append(a.villagers > 1 ? "s" : "");
+        if (a.pearls > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.pearls).append(" stasis pearl").append(a.pearls > 1 ? "s" : "");
         if (a.entityPts > 0) sb.append(sb.isEmpty() ? "" : ", ").append("entities +").append((int) a.entityPts);
         if (a.filtered != 0) {
             List<String> names = new ArrayList<>();
@@ -774,6 +1028,10 @@ public class BaseFinder extends Module {
             if (espMode.get() == EspMode.BasesOnly ? !inBase(key) : scoreChunk(cx, cz, null) < min) continue;
             ChunkInfo ci = e.getValue();
             int mask = nearStructs(cx, cz);
+            if (espTrace.get()) for (int i = 0; i < ci.tn; i++) {
+                map.put(ci.trace[i], (byte) CAT_TRACE);
+                if (map.size() >= max) break outer;
+            }
             for (int i = 0; i < ci.n; i++) {
                 if (natural(ci.blocks[i], mask)) continue;
                 int cat = cats.getOrDefault(ci.blocks[i], CAT_BUILD);
@@ -808,6 +1066,7 @@ public class BaseFinder extends Module {
             case CAT_REDSTONE -> espRedstone.get();
             case CAT_VALUABLE -> espValuable.get();
             case CAT_PORTAL -> espPortal.get();
+            case CAT_TRACE -> espTrace.get();
             default -> espBuild.get();
         };
     }
@@ -818,12 +1077,14 @@ public class BaseFinder extends Module {
             case CAT_REDSTONE -> cRedstone.get();
             case CAT_VALUABLE -> cValuable.get();
             case CAT_PORTAL -> cPortal.get();
+            case CAT_TRACE -> cTrace.get();
             default -> cBuild.get();
         };
     }
 
     private static final Color STASH = new Color(255, 140, 40, 255), FARM = new Color(235, 235, 235, 255), ROOF = new Color(200, 80, 255, 255),
-        PORTAL = new Color(170, 90, 255, 255), MEGA = new Color(255, 60, 60, 255), BASE = new Color(255, 200, 60, 255);
+        PORTAL = new Color(170, 90, 255, 255), MEGA = new Color(255, 60, 60, 255), BASE = new Color(255, 200, 60, 255),
+        TRACE = new Color(255, 70, 200, 255), ACTIVITY = new Color(200, 60, 255, 255);
 
     private static Color typeColor(String type) {
         return switch (type) {
@@ -831,6 +1092,8 @@ public class BaseFinder extends Module {
             case "farm" -> FARM;
             case "roof base" -> ROOF;
             case "portal" -> PORTAL;
+            case "spawner base", "hidden base", "stasis", "tunnels" -> TRACE;
+            case "recent activity" -> ACTIVITY;
             default -> type.startsWith("mega ") ? MEGA : BASE;
         };
     }

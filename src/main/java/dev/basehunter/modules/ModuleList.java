@@ -41,6 +41,7 @@ public final class ModuleList {
         m.add(new LogoutSpots());
         m.add(new Zoom());
         m.add(new NoWeather());
+        m.add(new MapPreview());
         // Movement
         m.add(new ElytraFly());
         m.add(new Flight());
