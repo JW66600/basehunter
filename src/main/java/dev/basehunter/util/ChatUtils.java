@@ -26,6 +26,8 @@ public final class ChatUtils {
 
     public static void toast(String title, String text) {
         Minecraft mc = Minecraft.getInstance();
+        var n = dev.basehunter.module.Modules.get().get(dev.basehunter.hud.elements.NotificationsHud.class);
+        if (n != null && n.isActive() && n.replaceToasts.get()) { dev.basehunter.hud.Notifications.push(title, text, dev.basehunter.hud.Notifications.Kind.GOOD); return; }
         mc.execute(() -> net.minecraft.client.gui.components.toasts.SystemToast.add(mc.gui.toastManager(),
             net.minecraft.client.gui.components.toasts.SystemToast.SystemToastId.PERIODIC_NOTIFICATION,
             Component.literal(title), Component.literal(text)));

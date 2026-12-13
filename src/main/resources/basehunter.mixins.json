@@ -25,7 +25,8 @@
     "KeyMappingAccessor",
     "LocalPlayerMixin",
     "TimerMixin",
-    "ChatComponentMixin"
+    "ChatComponentMixin",
+    "MouseHandlerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

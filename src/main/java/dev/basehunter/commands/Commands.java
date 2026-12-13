@@ -50,6 +50,17 @@ public final class Commands {
             case "help", "?" -> help();
             case "modules", "mods" -> msg(Modules.get().getAll().stream().map(m -> (m.isActive() ? "§a" : "§7") + m.name).collect(Collectors.joining("§8, ")));
             case "gui" -> mc.execute(() -> mc.gui.setScreen(new ClickGui()));
+            case "hud" -> mc.execute(() -> mc.gui.setScreen(new dev.basehunter.hud.HudEditorScreen(null)));
+            case "map" -> mc.execute(() -> mc.gui.setScreen(new dev.basehunter.gui.BaseMapScreen()));
+            case "config", "profile" -> {
+                if (a.length < 2 || a[1].equalsIgnoreCase("list")) { msg("Profiles: (highlight)%s", String.join(", ", Config.listProfiles())); return; }
+                if (a.length < 3) { err("Usage: config save|load <name> | config list"); return; }
+                String n = a[2].replaceAll("[^A-Za-z0-9._-]", "_");
+                if (a[1].equalsIgnoreCase("save")) { if (Config.saveProfile(n)) msg("Saved profile (highlight)%s", n); else err("Couldn't save"); }
+                else if (a[1].equalsIgnoreCase("load")) mc.execute(() -> { if (Config.loadProfile(n)) msg("Loaded profile (highlight)%s", n); else err("No profile named (highlight)%s", n); });
+                else err("Usage: config save|load <name> | config list");
+            }
+            case "clearmap" -> { dev.basehunter.util.ChunkHistory.clearCurrent(); msg("Cleared the Base Map history for this dimension."); }
             case "coords" -> {
                 String c = String.format("%d %d %d", (int) Math.floor(mc.player.getX()), (int) Math.floor(mc.player.getY()), (int) Math.floor(mc.player.getZ()));
                 mc.execute(() -> mc.keyboardHandler.setClipboard(c));
@@ -227,7 +238,8 @@ public final class Commands {
         msg("Commands (prefix (highlight)%s(default)):", p);
         msg("(highlight)t <module>(default) toggle | (highlight)bind <module> <key|mouse4|mmb>(default) | (highlight)unbind <module|all>(default) | (highlight)hold <module>(default) | (highlight)binds(default) | (highlight)guikey <key>");
         msg("(highlight)panic(default) all modules off | (highlight)panic restore(default) turn them back on | (highlight)killfx(default) preview the kill effect | (highlight)coords(default) copy your coords");
-        msg("(highlight)set <module> [setting] [value](default) | (highlight)reset <module> [all](default) | (highlight)modules(default) | (highlight)gui");
+        msg("(highlight)set <module> [setting] [value](default) | (highlight)reset <module> [all](default) | (highlight)modules(default) | (highlight)gui(default) | (highlight)hud(default) HUD editor");
+        msg("(highlight)map(default) Base Map | (highlight)clearmap(default) wipe its history | (highlight)config save|load|list <name>(default) profiles");
         msg("(highlight)friend add|remove|list <name>(default) | (highlight)wp add|del|list|clear [name]");
         msg("(highlight)bh list|nearest|clear|resume|goto|convert|folder|stats(default) | (highlight)prefix <p>");
         msg("Lists: (highlight)set base-finder high-value-blocks +diamond_block(default) adds, (highlight)-name(default) removes.");

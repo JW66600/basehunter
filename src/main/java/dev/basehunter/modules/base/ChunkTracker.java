@@ -168,6 +168,18 @@ public class ChunkTracker extends Module {
         return activity.contains(ChunkPos.pack(cx, cz));
     }
 
+    public Set<Long> oldGenChunks() { return oldGen; }
+    public Set<Long> activityChunks() { return activity; }
+
+    /** Human readable verdict for the HUD. */
+    public String verdict(ChunkPos c) {
+        State st = getState(c.x(), c.z());
+        String v = st == null ? "§7unknown" : st == State.NEW ? "§anew" : "§cold (visited)";
+        if (isOldGen(c.x(), c.z())) v += " §6old gen";
+        if (hasActivity(c.x(), c.z())) v += " §drecent activity";
+        return v;
+    }
+
     public boolean isOldGen(int cx, int cz) {
         return oldGen.contains(ChunkPos.pack(cx, cz));
     }

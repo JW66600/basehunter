@@ -5,6 +5,6 @@
   "name": "Base Hunter tests",
   "environment": "client",
   "entrypoints": {
-    "fabric-client-gametest": ["dev.basehunter.test.BaseFinderTest"]
+    "fabric-client-gametest": ["dev.basehunter.test.BaseFinderTest", "dev.basehunter.test.ShowcaseTest"]
   }
 }

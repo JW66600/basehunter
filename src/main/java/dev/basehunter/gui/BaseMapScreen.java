@@ -1,0 +1,295 @@
+package dev.basehunter.gui;
+
+import dev.basehunter.modules.base.BaseFinder;
+import dev.basehunter.modules.base.BaseMap;
+import dev.basehunter.util.ChunkHistory;
+import dev.basehunter.util.Dims;
+import dev.basehunter.util.FindStore;
+import dev.basehunter.util.Friends;
+import dev.basehunter.util.Waypoints;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.ChunkPos;
+import org.lwjgl.glfw.GLFW;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Map of your search history: every chunk you've loaded (grey), new chunks (red), old/visited chunks (green),
+ * old generation (orange), recent activity (purple), your route, base finds, waypoints and nearby players.
+ * Scroll to zoom, drag to pan, right click to drop a waypoint, middle click to copy coordinates.
+ */
+public class BaseMapScreen extends Screen {
+    private static double zoom = 4; // pixels per chunk
+    private static boolean showSeen = true, showNew = true, showOld = true, showOldGen = true, showActivity = true, showPath = true, showFinds = true, showWaypoints = true;
+
+    private double camX, camZ; // block coords at the screen centre
+    private boolean follow = true, dragging;
+    private double lastMx, lastMy;
+    private String hoverText;
+    private long openedAt;
+
+    public BaseMapScreen() { super(Component.literal("Base Map")); }
+
+    @Override
+    protected void init() {
+        BaseMap.ensureWorld();
+        if (minecraft.player != null) { camX = minecraft.player.getX(); camZ = minecraft.player.getZ(); }
+        openedAt = System.currentTimeMillis();
+    }
+
+    @Override public boolean isPauseScreen() { return false; }
+
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float d) {
+        g.fill(0, 0, width, height, 0xFF070708);
+    }
+
+    private double sx(double blockX) { return width / 2.0 + (blockX - camX) / 16.0 * zoom; }
+    private double sy(double blockZ) { return height / 2.0 + (blockZ - camZ) / 16.0 * zoom; }
+    private double bx(double screenX) { return camX + (screenX - width / 2.0) / zoom * 16; }
+    private double bz(double screenY) { return camZ + (screenY - height / 2.0) / zoom * 16; }
+
+    @Override
+    public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
+        super.extractRenderState(g, mx, my, delta);
+        hoverText = null;
+        var p = minecraft.player;
+        if (p == null) return;
+        if (follow) { camX = p.getX(); camZ = p.getZ(); }
+
+        // region grid (512 blocks) and chunk grid when zoomed in
+        drawGrid(g);
+
+        // chunks
+        int cs = Math.max(1, (int) Math.ceil(zoom));
+        double minCX = bx(0) / 16 - 1, maxCX = bx(width) / 16 + 1, minCZ = bz(0) / 16 - 1, maxCZ = bz(height) / 16 + 1;
+        int seen = 0, newC = 0, oldC = 0, act = 0;
+        for (Map.Entry<Long, Byte> e : ChunkHistory.chunks().entrySet()) {
+            byte f = e.getValue();
+            seen++;
+            if ((f & ChunkHistory.NEW) != 0) newC++;
+            if ((f & ChunkHistory.OLD) != 0) oldC++;
+            if ((f & ChunkHistory.ACTIVITY) != 0) act++;
+            long k = e.getKey();
+            int cx = ChunkPos.getX(k), cz = ChunkPos.getZ(k);
+            if (cx < minCX || cx > maxCX || cz < minCZ || cz > maxCZ) continue;
+            int col = color(f);
+            if (col == 0) continue;
+            int x = (int) Math.floor(sx(cx * 16)), y = (int) Math.floor(sy(cz * 16));
+            g.fill(x, y, x + cs, y + cs, col);
+        }
+
+        // path
+        if (showPath) {
+            List<int[]> path = ChunkHistory.path();
+            for (int i = 1; i < path.size(); i++) {
+                int[] a = path.get(i - 1), b = path.get(i);
+                if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 2000) continue; // teleport / pearl
+                line(g, sx(a[0]), sy(a[1]), sx(b[0]), sy(b[1]), 0x9000C8FF);
+            }
+        }
+
+        String dim = Dims.name(minecraft.level);
+        // waypoints
+        if (showWaypoints) for (Waypoints.Waypoint w : Waypoints.current(dim)) {
+            int x = (int) sx(w.x()), y = (int) sy(w.z());
+            Theme.rrect(g, x - 3, y - 3, x + 4, y + 4, 3, 0xFFF4F4F5);
+            g.fill(x - 1, y - 1, x + 2, y + 2, 0xFF09090B);
+            if (near(mx, my, x, y, 6)) hoverText = "Waypoint " + w.name() + " · " + w.x() + ", " + w.y() + ", " + w.z();
+            if (zoom >= 3) g.text(font, w.name(), x + 6, y - 4, 0xFFF4F4F5, true);
+        }
+        // finds
+        if (showFinds) for (FindStore.Find f : FindStore.FINDS) {
+            if (!f.dimension().equals(dim)) continue;
+            int x = (int) sx(f.x()), y = (int) sy(f.z());
+            if (x < -10 || y < -10 || x > width + 10 || y > height + 10) continue;
+            int col = f.score() >= 400 ? 0xFFFF5C5C : f.score() >= 150 ? 0xFFFFD166 : 0xFF5BE08A;
+            for (int i = 0; i <= 4; i++) g.fill(x - i, y - 4 + i, x + i + 1, y - 3 + i, col);
+            for (int i = 0; i < 4; i++) g.fill(x - 3 + i, y + 1 + i, x + 4 - i, y + 2 + i, col);
+            if (near(mx, my, x, y, 6)) hoverText = BaseFinder.label(f) + " · " + f.x() + ", " + f.y() + ", " + f.z() + " · score " + f.score() + (f.details() == null ? "" : " · " + f.details());
+        }
+        // players
+        if (BaseMap.INSTANCE == null || BaseMap.INSTANCE.showPlayers.get()) for (Player o : minecraft.level.players()) {
+            if (o == p || dev.basehunter.util.FakeEntities.is(o)) continue;
+            int x = (int) sx(o.getX()), y = (int) sy(o.getZ());
+            g.fill(x - 2, y - 2, x + 3, y + 3, Friends.isFriend(o) ? 0xFF5BE08A : 0xFFFF5C5C);
+            if (near(mx, my, x, y, 5)) hoverText = o.getName().getString() + " · " + (int) o.getX() + ", " + (int) o.getZ() + " · " + (int) o.distanceTo(p) + "m";
+        }
+        // you
+        drawPlayerArrow(g, sx(p.getX()), sy(p.getZ()), p.getYRot());
+
+        drawHud(g, mx, my, seen, newC, oldC, act);
+        if (hoverText != null) tooltip(g, hoverText, mx, my);
+    }
+
+    private int color(byte f) {
+        if (showActivity && (f & ChunkHistory.ACTIVITY) != 0) return 0xC0C060FF;
+        if (showOldGen && (f & ChunkHistory.OLD_GEN) != 0) return 0xB0FF9A30;
+        if (showNew && (f & ChunkHistory.NEW) != 0) return 0x90FF3C3C;
+        if (showOld && (f & ChunkHistory.OLD) != 0) return 0x9040E060;
+        if (showSeen && (f & ChunkHistory.SEEN) != 0) return 0x40FFFFFF;
+        return 0;
+    }
+
+    private void drawGrid(GuiGraphicsExtractor g) {
+        int step = zoom >= 6 ? 16 : 512;
+        double x0 = Math.floor(bx(0) / step) * step, z0 = Math.floor(bz(0) / step) * step;
+        int col = step == 16 ? 0x0CFFFFFF : 0x16FFFFFF;
+        for (double x = x0; sx(x) < width; x += step) g.fill((int) sx(x), 0, (int) sx(x) + 1, height, col);
+        for (double z = z0; sy(z) < height; z += step) g.fill(0, (int) sy(z), width, (int) sy(z) + 1, col);
+        if (step == 16 && zoom >= 6) {
+            double rx0 = Math.floor(bx(0) / 512) * 512, rz0 = Math.floor(bz(0) / 512) * 512;
+            for (double x = rx0; sx(x) < width; x += 512) g.fill((int) sx(x), 0, (int) sx(x) + 1, height, 0x24FFFFFF);
+            for (double z = rz0; sy(z) < height; z += 512) g.fill(0, (int) sy(z), width, (int) sy(z) + 1, 0x24FFFFFF);
+        }
+        // origin cross
+        int ox = (int) sx(0), oz = (int) sy(0);
+        g.fill(ox, 0, ox + 1, height, 0x30FF5C5C);
+        g.fill(0, oz, width, oz + 1, 0x30FF5C5C);
+    }
+
+    private void line(GuiGraphicsExtractor g, double x1, double y1, double x2, double y2, int col) {
+        double dx = x2 - x1, dy = y2 - y1;
+        int steps = (int) Math.max(1, Math.min(400, Math.max(Math.abs(dx), Math.abs(dy))));
+        if ((x1 < 0 && x2 < 0) || (y1 < 0 && y2 < 0) || (x1 > width && x2 > width) || (y1 > height && y2 > height)) return;
+        for (int i = 0; i <= steps; i++) {
+            int x = (int) (x1 + dx * i / steps), y = (int) (y1 + dy * i / steps);
+            g.fill(x, y, x + 1, y + 1, col);
+        }
+    }
+
+    private void drawPlayerArrow(GuiGraphicsExtractor g, double x, double y, float yaw) {
+        double a = Math.toRadians(yaw);
+        double fx = -Math.sin(a), fz = Math.cos(a);
+        for (int i = 0; i < 7; i++) {
+            double w = (7 - i) * 0.6;
+            double cx = x + fx * (i - 3), cy = y + fz * (i - 3);
+            int px = (int) Math.round(cx), py = (int) Math.round(cy);
+            int r = (int) Math.round(w / 2);
+            g.fill(px - r, py - r, px + r + 1, py + r + 1, 0xFFF4F4F5);
+        }
+        g.fill((int) x - 1, (int) y - 1, (int) x + 2, (int) y + 2, 0xFF09090B);
+    }
+
+    private static boolean near(int mx, int my, int x, int y, int r) { return Math.abs(mx - x) <= r && Math.abs(my - y) <= r; }
+
+    private void drawHud(GuiGraphicsExtractor g, int mx, int my, int seen, int newC, int oldC, int act) {
+        float a = Math.min(1f, (System.currentTimeMillis() - openedAt) / 250f);
+        // title card
+        int tw = 190, th = 58;
+        Theme.rrect(g, 8, 8, 8 + tw, 8 + th, 6, Theme.alpha(0xE609090B, a));
+        Theme.rborder(g, 8, 8, 8 + tw, 8 + th, 6, 0x26FFFFFF);
+        g.text(font, "BASE MAP", 16, 14, 0xFFF4F4F5, false);
+        g.text(font, Dims.name(minecraft.level) + " · " + FindStore.worldName(), 16 + font.width("BASE MAP  "), 14, 0xFF636368, false);
+        double km2 = seen * 256.0 / 1_000_000.0;
+        g.text(font, "§7Explored §f" + seen + " §7chunks §8(" + String.format("%.2f", km2) + " km²)", 16, 26, -1, false);
+        g.text(font, "§cNew §f" + newC + "  §aOld §f" + oldC + "  §dActivity §f" + act, 16, 37, -1, false);
+        g.text(font, "§7Finds §f" + FindStore.FINDS.size() + "  §7Zoom §f" + (zoom >= 1 ? String.format("%.0fx", zoom) : String.format("1/%.0f", 1 / zoom)), 16, 48, -1, false);
+
+        // legend toggles (bottom left)
+        String[] names = {"Explored", "New", "Old", "Old gen", "Activity", "Route", "Finds", "Waypoints"};
+        int[] cols = {0xFF9A9AA0, 0xFFFF3C3C, 0xFF40E060, 0xFFFF9A30, 0xFFC060FF, 0xFF00C8FF, 0xFFFFD166, 0xFFF4F4F5};
+        boolean[] on = {showSeen, showNew, showOld, showOldGen, showActivity, showPath, showFinds, showWaypoints};
+        int lx = 8, ly = height - 8 - names.length * 12 - 6;
+        Theme.rrect(g, lx, ly, lx + 92, height - 8, 6, Theme.alpha(0xE609090B, a));
+        Theme.rborder(g, lx, ly, lx + 92, height - 8, 6, 0x26FFFFFF);
+        for (int i = 0; i < names.length; i++) {
+            int y = ly + 4 + i * 12;
+            Theme.rrect(g, lx + 6, y + 2, lx + 13, y + 9, 2, on[i] ? cols[i] : 0x30FFFFFF);
+            g.text(font, names[i], lx + 18, y + 2, on[i] ? 0xFFF4F4F5 : 0xFF636368, false);
+        }
+
+        // cursor coords + help (bottom right)
+        String cur = (int) bx(mx) + ", " + (int) bz(my) + (follow ? "" : "  §8(F to follow)");
+        String help = "Scroll zoom · drag pan · right click waypoint · middle click copy";
+        int hw = Math.max(font.width(cur), font.width(help)) + 12;
+        Theme.rrect(g, width - hw - 8, height - 34, width - 8, height - 8, 6, Theme.alpha(0xE609090B, a));
+        g.text(font, cur, width - hw - 2, height - 29, 0xFFF4F4F5, false);
+        g.text(font, help, width - hw - 2, height - 18, 0xFF636368, false);
+    }
+
+    private int legendIndex(double mx, double my) {
+        int n = 8, lx = 8, ly = height - 8 - n * 12 - 6;
+        if (mx < lx || mx > lx + 92 || my < ly + 4) return -1;
+        int i = (int) ((my - ly - 4) / 12);
+        return i >= 0 && i < n ? i : -1;
+    }
+
+    private void tooltip(GuiGraphicsExtractor g, String text, int mx, int my) {
+        int w = font.width(text) + 10;
+        int x = Math.min(mx + 10, width - w - 4), y = Math.max(4, my - 16);
+        Theme.rrect(g, x, y, x + w, y + 13, 4, 0xF0101012);
+        Theme.rborder(g, x, y, x + w, y + 13, 4, 0x40FFFFFF);
+        g.text(font, text, x + 5, y + 3, 0xFFF4F4F5, false);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
+        int li = legendIndex(e.x(), e.y());
+        if (li >= 0 && e.button() == 0) {
+            switch (li) {
+                case 0 -> showSeen = !showSeen; case 1 -> showNew = !showNew; case 2 -> showOld = !showOld; case 3 -> showOldGen = !showOldGen;
+                case 4 -> showActivity = !showActivity; case 5 -> showPath = !showPath; case 6 -> showFinds = !showFinds; default -> showWaypoints = !showWaypoints;
+            }
+            return true;
+        }
+        int x = (int) bx(e.x()), z = (int) bz(e.y());
+        if (e.button() == 1) {
+            String dim = Dims.name(minecraft.level);
+            int y = minecraft.player == null ? 64 : minecraft.player.getBlockY();
+            String name = "Map " + (Waypoints.ALL.size() + 1);
+            Waypoints.add(name, dim, x, y, z);
+            dev.basehunter.hud.Notifications.push("Base Map", "Waypoint " + name + " at " + x + ", " + z, dev.basehunter.hud.Notifications.Kind.GOOD);
+            return true;
+        }
+        if (e.button() == 2) {
+            minecraft.keyboardHandler.setClipboard(x + " ~ " + z);
+            dev.basehunter.hud.Notifications.push("Base Map", "Copied " + x + " ~ " + z, dev.basehunter.hud.Notifications.Kind.INFO);
+            return true;
+        }
+        dragging = true;
+        lastMx = e.x();
+        lastMy = e.y();
+        return true;
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent e, double dx, double dy) {
+        if (dragging) {
+            follow = false;
+            camX -= (e.x() - lastMx) / zoom * 16;
+            camZ -= (e.y() - lastMy) / zoom * 16;
+            lastMx = e.x();
+            lastMy = e.y();
+            return true;
+        }
+        return super.mouseDragged(e, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent e) { dragging = false; return super.mouseReleased(e); }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double h, double v) {
+        double bxBefore = bx(mx), bzBefore = bz(my);
+        zoom = Math.max(0.125, Math.min(32, zoom * (v > 0 ? 1.25 : 0.8)));
+        if (!follow) {
+            camX += bxBefore - bx(mx);
+            camZ += bzBefore - bz(my);
+        }
+        return true;
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent e) {
+        if (e.key() == GLFW.GLFW_KEY_F || e.key() == GLFW.GLFW_KEY_SPACE) { follow = true; return true; }
+        if (BaseMap.INSTANCE != null && e.key() == BaseMap.INSTANCE.openKey.get()) { onClose(); return true; }
+        return super.keyPressed(e);
+    }
+}

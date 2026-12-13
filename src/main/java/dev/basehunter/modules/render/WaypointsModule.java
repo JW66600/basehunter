@@ -17,7 +17,7 @@ public class WaypointsModule extends Module {
     private final Setting<SettingColor> color = sgGeneral.add(new ColorSetting.Builder().name("color").defaultValue(new SettingColor(255, 215, 0, 255)).build());
 
     public WaypointsModule() {
-        super(Category.Render, "waypoints", "Renders your waypoints (.wp add <name>) and base finds.");
+        super(Category.World, "waypoints", "Renders your waypoints (.wp add <name>) and base finds.");
     }
 
     @EventHandler

@@ -106,7 +106,7 @@ public class StorageESP extends Module {
     private int timer, shulkerCount, chestCount, enderCount;
 
     public StorageESP() {
-        super(Category.Render, "storage-esp", "Highlights every kind of storage, remembers opened ones and spots stashes.");
+        super(Category.World, "storage-esp", "Highlights every kind of storage, remembers opened ones and spots stashes.");
     }
 
     private Setting<Boolean> bool(SettingGroup g, String name, boolean def) {

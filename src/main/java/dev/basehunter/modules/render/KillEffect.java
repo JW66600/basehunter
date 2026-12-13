@@ -41,12 +41,15 @@ import com.mojang.authlib.GameProfile;
 public class KillEffect extends Module {
     public enum Trigger { MyKills, AnyPlayer }
     public enum CameraMode { Auto, Cinematic, FreeCam }
+    public enum Style { DragToHell, Lightning, Firework, BloodBurst, SoulAscend, Shatter, BlackHole, Tornado, Confetti, Meteor, Ascension, Random }
 
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final SettingGroup sgCinema = settings.createGroup("Cinematic");
     private final SettingGroup sgTiming = settings.createGroup("Timing");
     private final SettingGroup sgFx = settings.createGroup("Effects");
 
+    private final Setting<Style> style = sgGeneral.add(new EnumSetting.Builder<Style>().name("style")
+        .description("DragToHell: the full cinematic. The others are quick particle effects at the body. Random picks one each kill.").defaultValue(Style.DragToHell).build());
     private final Setting<Trigger> trigger = sgGeneral.add(new EnumSetting.Builder<Trigger>().name("trigger").description("MyKills: players you hit or crystalled in the last few seconds. AnyPlayer: every player death near you.").defaultValue(Trigger.MyKills).build());
     private final Setting<Integer> creditSeconds = sgGeneral.add(new IntSetting.Builder().name("kill-credit-seconds").description("How long after your last hit a death still counts as yours.").defaultValue(8).range(1, 30).build());
     private final Setting<Boolean> hideBody = sgGeneral.add(new BoolSetting.Builder().name("hide-real-body").description("Hide their normal death animation so only the drag shows.").defaultValue(true).build());
@@ -77,7 +80,7 @@ public class KillEffect extends Module {
     public static KillEffect INSTANCE;
 
     public KillEffect() {
-        super(Category.Render, "kill-effect", "When you kill someone, you rise out of the ground and drag them to hell, movie-style. Only you see it.");
+        super(Category.Render, "kill-effect", "Effects when you kill someone: the drag-to-hell cinematic or 10 other styles (lightning, firework, black hole, meteor...). Only you see it.");
         INSTANCE = this;
     }
 
@@ -85,10 +88,12 @@ public class KillEffect extends Module {
     public void onDeactivate() {
         for (Fx f : active) f.remove();
         active.clear();
+        for (QuickFx q : quick) q.kill();
+        quick.clear();
     }
 
     @EventHandler
-    private void onLeave(GameLeftEvent e) { active.clear(); lastHit.clear(); done.clear(); }
+    private void onLeave(GameLeftEvent e) { active.clear(); quick.clear(); lastHit.clear(); done.clear(); }
 
     /** Records hits so deaths shortly after count as your kills. Auto Crystal also reports its target here. */
     public static void credit(Entity e) {
@@ -124,14 +129,193 @@ public class KillEffect extends Module {
         done.add(victim.getId());
         if (chat.get()) info("(highlight)%s(default) was dragged to hell.", victim.getName().getString());
         if (hideBody.get()) victim.setInvisible(true);
-        start(victim.position(), victim);
+        play(victim.position(), victim);
     }
 
     /** Plays the effect on a stand-in 4 blocks in front of you. Used by the .killfx command. */
     public void preview() {
         if (mc.player == null) return;
         Vec3 look = mc.player.getLookAngle();
-        start(mc.player.position().add(look.x * 4, 0, look.z * 4), mc.player);
+        play(mc.player.position().add(look.x * 4, 0, look.z * 4), mc.player);
+    }
+
+    private void play(Vec3 pos, Player victim) {
+        Style st = style.get();
+        if (st == Style.Random) {
+            Style[] all = Style.values();
+            st = all[random.nextInt(all.length - 1)];
+        }
+        if (st == Style.DragToHell) start(pos, victim);
+        else quick.add(new QuickFx(st, pos, victim));
+    }
+
+    private final List<QuickFx> quick = new ArrayList<>();
+
+    /** The shorter kill effects: particles, sounds and sometimes a copy of the victim. */
+    private final class QuickFx {
+        final Style st;
+        final Vec3 c;
+        final double h;
+        RemotePlayer ghost;
+        int age;
+        final int len;
+
+        QuickFx(Style st, Vec3 pos, Player victim) {
+            this.st = st;
+            this.c = pos;
+            this.h = victim.getBbHeight();
+            this.len = switch (st) { case Lightning -> 20; case Firework -> 40; case BloodBurst -> 25; case SoulAscend, Ascension -> 60; case Shatter -> 30; case BlackHole -> 55; case Tornado -> 70; case Confetti -> 35; case Meteor -> 45; default -> 30; };
+            if (st == Style.SoulAscend || st == Style.Ascension || st == Style.Shatter) {
+                ghost = copyOf(victim, victim.getName().getString());
+                ghost.snapTo(pos.x, pos.y, pos.z, victim.getYRot(), 0);
+                ghost.setYHeadRot(victim.getYRot());
+                ghost.yBodyRot = victim.getYRot();
+                if (st != Style.Shatter) ghost.setGlowingTag(true);
+                mc.level.addEntity(ghost);
+            }
+        }
+
+        void p(net.minecraft.core.particles.ParticleOptions o, double x, double y, double z, double vx, double vy, double vz) {
+            mc.level.addParticle(o, true, true, x, y, z, vx, vy, vz);
+        }
+
+        double r(double s) { return (random.nextDouble() - 0.5) * 2 * s; }
+
+        int b() { return particles.get(); }
+
+        void kill() { if (ghost != null && mc.level != null) mc.level.removeEntity(ghost.getId(), Entity.RemovalReason.DISCARDED); ghost = null; }
+
+        /** @return true when finished. */
+        boolean tick() {
+            if (mc.level == null) return true;
+            age++;
+            double mid = c.y + h / 2;
+            switch (st) {
+                case Lightning -> {
+                    if (age == 1) {
+                        var bolt = net.minecraft.world.entity.EntityTypes.LIGHTNING_BOLT.create(mc.level, EntitySpawnReason.TRIGGERED);
+                        if (bolt != null) { bolt.setVisualOnly(true); bolt.setId(nextId--); bolt.snapTo(c.x, c.y, c.z); mc.level.addEntity(bolt); }
+                        mc.level.setSkyFlashTime(3);
+                        sound(c, SoundEvents.LIGHTNING_BOLT_THUNDER, 0.8f, 1.1f);
+                        sound(c, SoundEvents.LIGHTNING_BOLT_IMPACT, 1f, 1f);
+                    }
+                    if (age < 10) for (int i = 0; i < b(); i++) p(ParticleTypes.ELECTRIC_SPARK, c.x + r(0.6), c.y + random.nextDouble() * h, c.z + r(0.6), r(0.3), random.nextDouble() * 0.3, r(0.3));
+                }
+                case Firework -> {
+                    if (age == 1 || age == 12 || age == 22) {
+                        double y = mid + 1.5 + age / 10.0;
+                        sound(c, SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, 1f, 0.9f + random.nextFloat() * 0.2f);
+                        int n = b() * 5;
+                        for (int i = 0; i < n; i++) {
+                            double th = random.nextDouble() * Math.PI * 2, ph = Math.acos(2 * random.nextDouble() - 1);
+                            double vx = Math.sin(ph) * Math.cos(th), vy = Math.cos(ph), vz = Math.sin(ph) * Math.sin(th);
+                            p(ParticleTypes.FIREWORK, c.x, y, c.z, vx * 0.35, vy * 0.35, vz * 0.35);
+                        }
+                    }
+                    if (age == 6 || age == 18) sound(c, SoundEvents.FIREWORK_ROCKET_TWINKLE, 0.8f, 1f);
+                    if (age < 10) p(ParticleTypes.FIREWORK, c.x + r(0.1), c.y + age * 0.25, c.z + r(0.1), 0, 0.05, 0);
+                }
+                case BloodBurst -> {
+                    var blood = new net.minecraft.core.particles.DustParticleOptions(0x9E0B0B, 1.6f);
+                    var block = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.REDSTONE_BLOCK.defaultBlockState());
+                    if (age == 1) {
+                        sound(c, SoundEvents.PLAYER_HURT_SWEET_BERRY_BUSH, 1f, 0.6f);
+                        sound(c, SoundEvents.SLIME_SQUISH, 1f, 0.5f);
+                        for (int i = 0; i < b() * 6; i++) p(random.nextBoolean() ? blood : block, c.x + r(0.3), mid + r(0.5), c.z + r(0.3), r(0.5), random.nextDouble() * 0.5, r(0.5));
+                    }
+                    if (age < 20) for (int i = 0; i < b() / 3 + 1; i++) p(blood, c.x + r(1.2), c.y + 0.05, c.z + r(1.2), 0, 0, 0);
+                }
+                case SoulAscend -> {
+                    if (ghost != null) {
+                        double y = c.y + age * 0.07;
+                        ghost.snapTo(c.x, y, c.z, ghost.getYRot() + 6, 0);
+                        ghost.setYHeadRot(ghost.getYRot());
+                        ghost.yBodyRot = ghost.getYRot();
+                        for (int i = 0; i < b() / 2 + 1; i++) p(ParticleTypes.SOUL, c.x + r(0.4), y + random.nextDouble() * h, c.z + r(0.4), 0, 0.05, 0);
+                    }
+                    if (age == 1) sound(c, SoundEvents.SOUL_ESCAPE.value(), 1f, 0.8f);
+                    if (age == 1) sound(c, SoundEvents.WITHER_SPAWN, 0.3f, 1.6f);
+                    if (age == len - 1) { for (int i = 0; i < b() * 3; i++) p(ParticleTypes.SOUL_FIRE_FLAME, c.x + r(0.4), c.y + age * 0.07 + h / 2 + r(0.5), c.z + r(0.4), r(0.15), r(0.15), r(0.15)); kill(); }
+                }
+                case Ascension -> {
+                    for (int i = 0; i < b() / 2 + 1; i++) p(ParticleTypes.END_ROD, c.x + r(0.3), c.y + random.nextDouble() * 12, c.z + r(0.3), 0, 0.15, 0);
+                    if (age == 1) sound(c, SoundEvents.BEACON_ACTIVATE, 1f, 1.4f);
+                    if (age == 20) sound(c, SoundEvents.AMETHYST_BLOCK_RESONATE, 1f, 1.2f);
+                    if (ghost != null && age > 10) {
+                        double y = c.y + (age - 10) * (age - 10) * 0.004;
+                        ghost.snapTo(c.x, y, c.z, ghost.getYRot(), -60);
+                    }
+                    if (age == len - 1) kill();
+                }
+                case Shatter -> {
+                    if (age == 1) sound(c, SoundEvents.GLASS_PLACE, 1f, 0.6f);
+                    if (age < 12 && ghost != null) for (int i = 0; i < 3; i++) p(ParticleTypes.SNOWFLAKE, c.x + r(0.4), c.y + random.nextDouble() * h, c.z + r(0.4), 0, 0, 0);
+                    if (age == 12) {
+                        kill();
+                        sound(c, SoundEvents.GLASS_BREAK, 1.2f, 0.8f);
+                        sound(c, SoundEvents.AMETHYST_CLUSTER_BREAK, 1f, 0.7f);
+                        var ice = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.PACKED_ICE.defaultBlockState());
+                        var glass = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.GLASS.defaultBlockState());
+                        for (int i = 0; i < b() * 8; i++) p(random.nextBoolean() ? ice : glass, c.x + r(0.35), c.y + random.nextDouble() * h, c.z + r(0.35), r(0.4), random.nextDouble() * 0.4, r(0.4));
+                    }
+                }
+                case BlackHole -> {
+                    double rad = 3.5 * (1 - age / (double) len) + 0.2;
+                    var dark = new net.minecraft.core.particles.DustParticleOptions(0x14001E, 1.1f);
+                    for (int i = 0; i < b(); i++) {
+                        double a = random.nextDouble() * Math.PI * 2;
+                        double x = c.x + Math.cos(a) * rad, z = c.z + Math.sin(a) * rad, y = mid + r(rad * 0.4);
+                        p(random.nextInt(2) == 0 ? ParticleTypes.REVERSE_PORTAL : dark, x, y, z, (c.x - x) * 0.15 - Math.sin(a) * 0.1, (mid - y) * 0.15, (c.z - z) * 0.15 + Math.cos(a) * 0.1);
+                    }
+                    if (age == 1) sound(c, SoundEvents.PORTAL_TRIGGER, 0.6f, 1.6f);
+                    if (age == len - 2) {
+                        sound(c, SoundEvents.GENERIC_EXPLODE.value(), 0.8f, 0.6f);
+                        for (int i = 0; i < b() * 4; i++) p(ParticleTypes.END_ROD, c.x, mid, c.z, r(0.6), r(0.6), r(0.6));
+                        p(ParticleTypes.EXPLOSION_EMITTER, c.x, mid, c.z, 0, 0, 0);
+                    }
+                }
+                case Tornado -> {
+                    double spin = age * 0.5;
+                    for (int i = 0; i < b(); i++) {
+                        double y = random.nextDouble() * 5;
+                        double rad = 0.3 + y * 0.35;
+                        double a = spin + y * 1.7 + random.nextDouble() * 0.6;
+                        p(i % 4 == 0 ? ParticleTypes.CLOUD : ParticleTypes.POOF, c.x + Math.cos(a) * rad, c.y + y, c.z + Math.sin(a) * rad, -Math.sin(a) * 0.15, 0.03, Math.cos(a) * 0.15);
+                    }
+                    if (age % 20 == 1) sound(c, SoundEvents.ELYTRA_FLYING, 0.5f, 0.6f);
+                    if (age == len - 1) sound(c, SoundEvents.BREEZE_WIND_CHARGE_BURST.value(), 1f, 0.8f);
+                }
+                case Confetti -> {
+                    int[] cols = {0xFF5C5C, 0xFFD166, 0x5BE08A, 0x6FC3FF, 0xC77DFF, 0xFFFFFF};
+                    if (age == 1) { sound(c, SoundEvents.FIREWORK_ROCKET_TWINKLE, 1f, 1.4f); sound(c, SoundEvents.PLAYER_LEVELUP, 0.7f, 1.4f); }
+                    if (age < 8) for (int i = 0; i < b() * 2; i++) {
+                        var d = new net.minecraft.core.particles.DustParticleOptions(cols[random.nextInt(cols.length)], 1.2f);
+                        p(d, c.x + r(0.3), mid + 0.5, c.z + r(0.3), r(0.6), 0.3 + random.nextDouble() * 0.6, r(0.6));
+                    }
+                    if (age % 6 == 0 && age < 30) sound(c, SoundEvents.NOTE_BLOCK_PLING.value(), 0.6f, 0.8f + age / 30f);
+                }
+                case Meteor -> {
+                    int fall = 25;
+                    if (age <= fall) {
+                        double t = age / (double) fall;
+                        double x = c.x + (1 - t) * 10, y = c.y + (1 - t) * 25, z = c.z + (1 - t) * 6;
+                        for (int i = 0; i < b() / 2 + 2; i++) p(i % 3 == 0 ? ParticleTypes.LARGE_SMOKE : ParticleTypes.FLAME, x + r(0.4), y + r(0.4), z + r(0.4), r(0.05), r(0.05), r(0.05));
+                        if (age == 1) sound(c, SoundEvents.FIRECHARGE_USE, 1f, 0.5f);
+                    }
+                    if (age == fall) {
+                        sound(c, SoundEvents.GENERIC_EXPLODE.value(), 1.2f, 0.7f);
+                        p(ParticleTypes.EXPLOSION_EMITTER, c.x, c.y + 0.5, c.z, 0, 0, 0);
+                        mc.level.setSkyFlashTime(1);
+                        var mag = new BlockParticleOption(ParticleTypes.BLOCK, Blocks.MAGMA_BLOCK.defaultBlockState());
+                        for (int i = 0; i < b() * 5; i++) p(i % 2 == 0 ? mag : ParticleTypes.LAVA, c.x + r(0.5), c.y + 0.3, c.z + r(0.5), r(0.5), random.nextDouble() * 0.6, r(0.5));
+                    }
+                    if (age > fall) for (int i = 0; i < 2; i++) p(ParticleTypes.CAMPFIRE_COSY_SMOKE, c.x + r(1), c.y + 0.1, c.z + r(1), 0, 0.04, 0);
+                }
+                default -> {}
+            }
+            if (age >= len) { kill(); return true; }
+            return false;
+        }
     }
 
     private RemotePlayer copyOf(Player src, String name) {
@@ -201,6 +385,7 @@ public class KillEffect extends Module {
         lastHit.values().removeIf(t -> System.currentTimeMillis() - t > 60_000);
         if (done.size() > 200) done.clear();
         active.removeIf(Fx::tick);
+        quick.removeIf(QuickFx::tick);
     }
 
     // ---------- cinematic hooks (called from the camera mixin and HUD) ----------

@@ -137,4 +137,6 @@ public class KillAura extends Module {
 
     @Override
     public String getInfoString() { return target == null ? null : target.getName().getString(); }
+
+    public Entity getTarget() { return target; }
 }

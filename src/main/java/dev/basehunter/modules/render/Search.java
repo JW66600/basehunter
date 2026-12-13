@@ -42,7 +42,7 @@ public class Search extends Module {
     private int timer;
 
     public Search() {
-        super(Category.Render, "search", "Highlights chosen blocks in all loaded chunks. Edit the block list in settings.");
+        super(Category.World, "search", "Highlights chosen blocks in all loaded chunks. Edit the block list in settings.");
     }
 
     @Override

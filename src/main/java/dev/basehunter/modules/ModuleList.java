@@ -23,8 +23,36 @@ public final class ModuleList {
         m.add(new EventRadar());
         m.add(new PortalFinder());
         m.add(new ElytraGuard());
-        // Render
+        m.add(new BaseMap());
+        // HUD
         m.add(new HudModule());
+        m.add(new dev.basehunter.hud.elements.Watermark());
+        m.add(new dev.basehunter.hud.elements.ModuleListHud());
+        m.add(new dev.basehunter.hud.elements.Coordinates());
+        m.add(new dev.basehunter.hud.elements.BaseStats());
+        m.add(new dev.basehunter.hud.elements.TargetHud());
+        m.add(new dev.basehunter.hud.elements.ArmorHud());
+        m.add(new dev.basehunter.hud.elements.PotionHud());
+        m.add(new dev.basehunter.hud.elements.StatusHud());
+        m.add(new dev.basehunter.hud.elements.NotificationsHud());
+        m.add(new dev.basehunter.hud.elements.FpsHud());
+        m.add(new dev.basehunter.hud.elements.SpeedHud());
+        m.add(new dev.basehunter.hud.elements.PingHud());
+        m.add(new dev.basehunter.hud.elements.TpsHud());
+        m.add(new dev.basehunter.hud.elements.CpsHud());
+        m.add(new dev.basehunter.hud.elements.ReachHud());
+        m.add(new dev.basehunter.hud.elements.Keystrokes());
+        m.add(new dev.basehunter.hud.elements.InventoryHud());
+        m.add(new dev.basehunter.hud.elements.ItemCounter());
+        m.add(new dev.basehunter.hud.elements.ClockHud());
+        m.add(new dev.basehunter.hud.elements.ServerInfoHud());
+        m.add(new dev.basehunter.hud.elements.Compass());
+        m.add(new dev.basehunter.hud.elements.Minimap());
+        m.add(new dev.basehunter.hud.elements.NearbyPlayers());
+        m.add(new dev.basehunter.hud.elements.BlockInfo());
+        m.add(new dev.basehunter.hud.elements.ChunkInfo());
+        m.add(new dev.basehunter.hud.elements.StorageCounter());
+        // Render
         m.add(new ESP());
         m.add(new Tracers());
         m.add(new StorageESP());
@@ -86,6 +114,8 @@ public final class ModuleList {
         m.add(new AutoWeapon());
         m.add(new HoleFiller());
         m.add(new SelfTrap());
+        m.add(new HitEffects());
+        m.add(new Hitboxes());
         // Player
         m.add(new AutoEat());
         m.add(new ArmorAlert());
@@ -113,5 +143,9 @@ public final class ModuleList {
         m.add(new Spammer());
         m.add(new MiddleClickFriend());
         m.add(new BetterChat());
+        m.add(new QuickActions());
+        // World
+        m.add(new dev.basehunter.modules.world.LightOverlay());
+        m.add(new dev.basehunter.modules.world.ChunkBorders());
     }
 }

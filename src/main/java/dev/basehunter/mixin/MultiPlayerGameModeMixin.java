@@ -15,6 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MultiPlayerGameModeMixin {
     @Inject(method = "attack", at = @At("HEAD"), cancellable = true)
     private void basehunter$crystalLock(Player player, Entity target, CallbackInfo ci) {
-        if (target instanceof EndCrystal && !AutoCrystal.allowCrystalHit()) ci.cancel();
+        if (target instanceof EndCrystal && !AutoCrystal.allowCrystalHit()) { ci.cancel(); return; }
+        dev.basehunter.util.InputStats.attacked(target);
+        dev.basehunter.modules.combat.HitEffects.onAttack(target);
     }
 }

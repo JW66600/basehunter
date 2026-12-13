@@ -18,6 +18,8 @@ public abstract class Module {
     public boolean holdMode;
     public boolean showInArrayList = true;
     public boolean chatFeedback = true;
+    /** Turned on automatically the first time a config doesn't mention this module. */
+    public boolean enabledByDefault;
     private boolean active;
 
     protected Module(Category category, String name, String description) {
@@ -39,6 +41,11 @@ public abstract class Module {
             BaseHunter.EVENT_BUS.unsubscribe(this);
         }
         Config.markDirty();
+        if (!Config.isLoading() && !(this instanceof dev.basehunter.hud.HudElement)) {
+            var n = Modules.get().get(dev.basehunter.hud.elements.NotificationsHud.class);
+            if (n != null && n.isActive() && n.toggles.get())
+                dev.basehunter.hud.Notifications.push(title, active ? "Enabled" : "Disabled", active ? dev.basehunter.hud.Notifications.Kind.GOOD : dev.basehunter.hud.Notifications.Kind.INFO);
+        }
     }
 
     public void setActive(boolean a) { if (a != active) toggle(); }

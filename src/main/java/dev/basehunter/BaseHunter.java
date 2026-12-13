@@ -50,6 +50,7 @@ public class BaseHunter implements ClientModInitializer {
 
         ModuleList.registerAll();
         Config.load();
+        dev.basehunter.hud.ServerStats.init();
 
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             if (client.player != null && client.level != null) EVENT_BUS.post(TickEvent.Pre.INSTANCE);
