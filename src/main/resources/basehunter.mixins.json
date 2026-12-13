@@ -19,7 +19,13 @@
     "PlayerModelMixin",
     "MultiPlayerGameModeMixin",
     "ItemMixin",
-    "BaseSpawnerAccessor"
+    "BaseSpawnerAccessor",
+    "NoRenderGameRendererMixin",
+    "ScreenEffectRendererMixin",
+    "KeyMappingAccessor",
+    "LocalPlayerMixin",
+    "TimerMixin",
+    "ChatComponentMixin"
   ],
   "injectors": {
     "defaultRequire": 1

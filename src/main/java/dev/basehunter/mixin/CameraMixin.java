@@ -35,6 +35,22 @@ public abstract class CameraMixin {
         detached = true;
     }
 
+    /** Free Look: the camera uses its own rotation; third-person distance is then worked out from it. */
+    @org.spongepowered.asm.mixin.injection.Redirect(method = "alignWithEntity",
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Camera;setRotation(FF)V"))
+    private void basehunter$freeLook(Camera self, float yRot, float xRot) {
+        if (dev.basehunter.modules.render.FreeLook.on()) {
+            var f = dev.basehunter.modules.render.FreeLook.INSTANCE;
+            setRotation(f.yaw, f.pitch);
+        } else setRotation(yRot, xRot);
+    }
+
+    @Inject(method = "getMaxZoom", at = @At("HEAD"), cancellable = true)
+    private void basehunter$cameraClip(float distance, CallbackInfoReturnable<Float> cir) {
+        float d = dev.basehunter.modules.render.CameraClip.distance();
+        if (!Float.isNaN(d)) cir.setReturnValue(d);
+    }
+
     @Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
     private void basehunter$zoom(float partialTicks, CallbackInfoReturnable<Float> cir) {
         cir.setReturnValue(dev.basehunter.modules.render.Zoom.apply(cir.getReturnValue()));

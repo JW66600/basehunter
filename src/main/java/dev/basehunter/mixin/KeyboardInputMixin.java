@@ -18,6 +18,15 @@ public abstract class KeyboardInputMixin extends ClientInput {
         if (Freecam.on() || dev.basehunter.util.InvUtils.freezeTicks > 0) {
             this.keyPresses = Input.EMPTY;
             this.moveVector = Vec2.ZERO;
+            return;
+        }
+        if (dev.basehunter.modules.movement.InventoryMove.active()) {
+            var im = dev.basehunter.modules.movement.InventoryMove.INSTANCE;
+            var o = net.minecraft.client.Minecraft.getInstance().options;
+            boolean f = im.down(o.keyUp), b = im.down(o.keyDown), l = im.down(o.keyLeft), r = im.down(o.keyRight);
+            this.keyPresses = new Input(f, b, l, r, im.jump.get() && im.down(o.keyJump), im.sneak.get() && im.down(o.keyShift), im.down(o.keySprint));
+            this.moveVector = new Vec2((l == r ? 0 : l ? 1 : -1), (f == b ? 0 : f ? 1 : -1)).normalized();
+            im.look();
         }
     }
 }

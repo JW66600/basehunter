@@ -27,11 +27,11 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
 | Category | Modules |
 |---|---|
 | Base Hunting | Base Finder (structure filter, player traces, base/stash/farm/roof/spawner types, confidence, block ESP), Chunk Tracker (new/old chunks from liquids and palettes, recent activity), Search Pilot (spiral/grid autopilot), Player Radar, Sign Logger, Trail Follower, Event Radar (wither/dragon/thunder coord leaks), Portal Finder, Elytra Guard |
-| Render | HUD, Nametags, Kill Effect, Hole ESP, Trajectories, ESP, Tracers, Storage ESP, Search (block finder), Map Preview (hover a map to see it), Logout Spots, Fullbright, Xray, Freecam, Zoom, No Weather, Waypoints, Breadcrumbs |
-| Movement | Elytra Fly, Flight, Speed, Boat Fly, No Fall, Velocity, Step, Spider, Jesus, High Jump, Air Jump, Glide, Blink, Auto Walk, Safe Walk, Parkour, Fast Ladder, Sneak, Auto Sprint |
-| Combat | Auto Crystal (speed presets, hold-right-click mode, crystal lock), Auto Trap, Bow Aimbot, Kill Aura, Trigger Bot, Aim Assist, Criticals, Auto Totem (LiquidBounce-style offhand manager), Auto Armor, Auto Weapon, Surround |
-| Player | Armor Alert, Auto Mend, Auto Eat, Auto Log, Auto Respawn, Anti AFK, Auto Tool, Fast Place, Chest Stealer, Auto Replenish, Auto Fish, Auto Mine, Scaffold, No Break Delay |
-| Misc | Panic, Server Guard, Auto Reconnect, Spammer, Middle-Click Friend |
+| Render | HUD, Nametags, Kill Effect, Hole ESP, Trajectories, ESP, Tracers, Storage ESP, Search (block finder), Map Preview (hover a map to see it), No Render, Free Look, Camera Clip, Block Selection, Break Indicators, Logout Spots, Fullbright, Xray, Freecam, Zoom, No Weather, Waypoints, Breadcrumbs |
+| Movement | Elytra Fly, Flight, Speed, Boat Fly, No Fall, Velocity, Step, Spider, Jesus, High Jump, Air Jump, Glide, Blink, Auto Walk, Safe Walk, Parkour, Fast Ladder, Sneak, Auto Sprint, Inventory Move, No Slow, Anti Void, Timer, Long Jump |
+| Combat | Auto Crystal (speed presets, hold-right-click mode, crystal lock), Auto Trap, Bow Aimbot, Kill Aura, Trigger Bot, Aim Assist, Criticals, Auto Totem (LiquidBounce-style offhand manager), Auto Armor, Auto Weapon, Surround, Hole Filler, Self Trap |
+| Player | Armor Alert, Auto Mend, Auto Eat, Auto Log, Auto Respawn, Anti AFK, Auto Tool, Fast Place, Chest Stealer, Auto Replenish, Auto Fish, Auto Mine, Scaffold, No Break Delay, Speed Mine, Anti Hunger, Nuker, XCarry, Fake Player |
+| Misc | Panic, Server Guard, Auto Reconnect, Spammer, Middle-Click Friend, Better Chat (timestamps, anti-spam) |
 
 Finds are logged to `.minecraft/basehunter/<server>/`. Settings are saved in `config/basehunter.json`.
 

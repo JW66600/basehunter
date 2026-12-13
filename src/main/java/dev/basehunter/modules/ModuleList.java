@@ -42,6 +42,11 @@ public final class ModuleList {
         m.add(new Zoom());
         m.add(new NoWeather());
         m.add(new MapPreview());
+        m.add(new NoRender());
+        m.add(new FreeLook());
+        m.add(new CameraClip());
+        m.add(new BlockSelection());
+        m.add(new BreakIndicators());
         // Movement
         m.add(new ElytraFly());
         m.add(new Flight());
@@ -62,6 +67,11 @@ public final class ModuleList {
         m.add(new Blink());
         m.add(new FastLadder());
         m.add(new Sneak());
+        m.add(new InventoryMove());
+        m.add(new NoSlow());
+        m.add(new AntiVoid());
+        m.add(new dev.basehunter.modules.movement.Timer());
+        m.add(new LongJump());
         // Combat
         m.add(new KillAura());
         m.add(new AutoTotem());
@@ -74,6 +84,8 @@ public final class ModuleList {
         m.add(new AutoArmor());
         m.add(new Surround());
         m.add(new AutoWeapon());
+        m.add(new HoleFiller());
+        m.add(new SelfTrap());
         // Player
         m.add(new AutoEat());
         m.add(new ArmorAlert());
@@ -89,11 +101,17 @@ public final class ModuleList {
         m.add(new AutoMine());
         m.add(new Scaffold());
         m.add(new NoBreakDelay());
+        m.add(new SpeedMine());
+        m.add(new AntiHunger());
+        m.add(new Nuker());
+        m.add(new XCarry());
+        m.add(new FakePlayer());
         // Misc
         m.add(new AutoReconnect());
         m.add(new Panic());
         m.add(new ServerGuard());
         m.add(new Spammer());
         m.add(new MiddleClickFriend());
+        m.add(new BetterChat());
     }
 }

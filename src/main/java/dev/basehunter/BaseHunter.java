@@ -74,10 +74,21 @@ public class BaseHunter implements ClientModInitializer {
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> Config.save());
         ClientSendMessageEvents.ALLOW_CHAT.register(Commands::onChat);
         HudElementRegistry.addLast(id("hud"), HudRenderer::render);
+        hideWithNoRender(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.MISC_OVERLAYS, () -> dev.basehunter.modules.render.NoRender.INSTANCE.overlays);
+        hideWithNoRender(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.BOSS_BAR, () -> dev.basehunter.modules.render.NoRender.INSTANCE.bossBar);
+        hideWithNoRender(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.SCOREBOARD, () -> dev.basehunter.modules.render.NoRender.INSTANCE.scoreboard);
+        hideWithNoRender(net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements.MOB_EFFECTS, () -> dev.basehunter.modules.render.NoRender.INSTANCE.effects);
         net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback.EVENT.register(data ->
             data instanceof dev.basehunter.util.maps.MapTooltipData m ? new dev.basehunter.util.maps.ClientMapTooltip(m.id()) : null);
         net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback.EVENT.register((stack, context, flag, lines) ->
             dev.basehunter.modules.render.MapPreview.addInfo(stack, lines));
+    }
+
+    private static void hideWithNoRender(Identifier element, java.util.function.Supplier<dev.basehunter.settings.Setting<Boolean>> setting) {
+        HudElementRegistry.replaceElement(element, original -> (graphics, delta) -> {
+            if (dev.basehunter.modules.render.NoRender.INSTANCE != null && dev.basehunter.modules.render.NoRender.hide(setting.get())) return;
+            original.extractRenderState(graphics, delta);
+        });
     }
 
     private static final boolean DEV_SHOT = System.getenv("BASEHUNTER_DEVSHOT") != null;
@@ -88,6 +99,15 @@ public class BaseHunter implements ClientModInitializer {
         if (!DEV_SHOT || devTicks < 0) return;
         if (!(client.gui.screen() instanceof net.minecraft.client.gui.screens.TitleScreen) && !(client.gui.screen() instanceof ClickGui)) return;
         devTicks++;
+        if (devTicks == 20) {
+            // Dev only: apply every mixin now so a bad target fails here instead of in-game.
+            try {
+                org.spongepowered.asm.mixin.MixinEnvironment.getCurrentEnvironment().audit();
+                LOG.info("mixin audit ok");
+            } catch (Throwable t) {
+                LOG.error("mixin audit failed", t);
+            }
+        }
         if (devTicks == 60) {
             Module ka = Modules.get().get("auto-crystal");
             Module at = Modules.get().get("auto-totem");

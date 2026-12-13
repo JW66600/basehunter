@@ -8,4 +8,13 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface MultiPlayerGameModeAccessor {
     @Accessor("destroyDelay")
     void basehunter$setDestroyDelay(int delay);
+
+    @Accessor("destroyProgress")
+    float basehunter$getDestroyProgress();
+
+    @Accessor("destroyProgress")
+    void basehunter$setDestroyProgress(float progress);
+
+    @Accessor("destroyBlockPos")
+    net.minecraft.core.BlockPos basehunter$getDestroyBlockPos();
 }
