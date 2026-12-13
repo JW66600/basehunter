@@ -63,7 +63,7 @@ public class TargetHud extends HudElement {
             centered(g, name.substring(0, 1).toUpperCase(), 18, 14, 0xFFF4F4F5);
         }
         int hurt = t.hurtTime;
-        if (hurt > 0) Theme.rrect(g, 4, 4, 32, 32, 4, (hurt * 12) << 24 | 0xFF2020);
+        if (hurt > 0) Theme.rrect(g, 4, 4, 32, 32, 4, (hurt * 8) << 24 | 0xFFFFFF);
         text(g, name, 36, 5, 0xFFF4F4F5);
         String dist = String.format("%.1fm", mc.player.distanceTo(t));
         String hpText = String.format("%.1f", hp + abs) + " ❤";
@@ -71,11 +71,11 @@ public class TargetHud extends HudElement {
         textRight(g, dist, w - 4, 15, 0xFF8A8A90);
         if (compare.get() && t != mc.player) {
             float mine = mc.player.getHealth() + mc.player.getAbsorptionAmount();
-            String s = mine > hp + abs + 0.5f ? "§aWinning" : mine < hp + abs - 0.5f ? "§cLosing" : "§eEven";
+            String s = mine > hp + abs + 0.5f ? "§fWinning" : mine < hp + abs - 0.5f ? "§fLosing" : "§fEven";
             textRight(g, s, w - 4, 5, -1);
         }
         bar(g, 36, 26, w - 40, 4, shownHealth / max, Theme.health(hp / max));
-        if (abs > 0) bar(g, 36, 26, Math.round((w - 40) * Math.min(1, abs / max)), 2, 1, 0xFFFFD166);
+        if (abs > 0) bar(g, 36, 26, Math.round((w - 40) * Math.min(1, abs / max)), 2, 1, 0xFFE6E6E6);
         if (armor.get()) {
             int x = 36;
             for (EquipmentSlot s : new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET, EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND}) {

@@ -70,7 +70,6 @@ public class ShowcaseTest implements FabricClientGameTest {
                 if (dev.basehunter.modules.render.ShulkerPreview.tooltip(box) == null) throw new AssertionError("no shulker preview");
                 System.out.println("[showcase] shulker preview ok");
                 // Menu accent + crosshair + keybinds view
-                set("menu", "accent", "0,229,255,255");
                 Modules.get().get("crosshair").keybind = org.lwjgl.glfw.GLFW.GLFW_KEY_C;
                 on("crosshair");
                 dev.basehunter.gui.ClickGui.showView(3);

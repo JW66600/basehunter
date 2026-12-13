@@ -50,20 +50,20 @@ public class Minimap extends HudElement {
             long k = ChunkPos.pack(cx, cz);
             int col = 0;
             if (ct != null && ct.isActive()) {
-                if (ct.hasActivity(cx, cz)) col = 0xB0C060FF;
-                else if (ct.isOldGen(cx, cz)) col = 0x90FF9A30;
+                if (ct.hasActivity(cx, cz)) col = 0xB0FFFFFF;
+                else if (ct.isOldGen(cx, cz)) col = 0x90969696;
                 else {
                     var st = ct.getState(cx, cz);
-                    if (st == ChunkTracker.State.NEW) col = 0x80FF3C3C;
-                    else if (st == ChunkTracker.State.OLD) col = 0x8040E060;
+                    if (st == ChunkTracker.State.NEW) col = 0x805A5A5A;
+                    else if (st == ChunkTracker.State.OLD) col = 0x80C8C8C8;
                 }
             }
             if (col == 0) {
                 Byte f = ChunkHistory.chunks().get(k);
                 if (f != null) {
-                    if ((f & ChunkHistory.ACTIVITY) != 0) col = 0x90C060FF;
-                    else if ((f & ChunkHistory.NEW) != 0) col = 0x60FF3C3C;
-                    else if ((f & ChunkHistory.OLD) != 0) col = 0x6040E060;
+                    if ((f & ChunkHistory.ACTIVITY) != 0) col = 0x90FFFFFF;
+                    else if ((f & ChunkHistory.NEW) != 0) col = 0x605A5A5A;
+                    else if ((f & ChunkHistory.OLD) != 0) col = 0x60C8C8C8;
                     else if (explored.get()) col = 0x20FFFFFF;
                 }
             }
@@ -79,14 +79,14 @@ public class Minimap extends HudElement {
         if (finds.get()) for (FindStore.Find f : FindStore.FINDS) {
             if (!f.dimension().equals(dim)) continue;
             int[] p = clampEdge(map(f.x(), f.z(), px, pz, scale, cos, sin, S), S);
-            int col = f.score() >= 400 ? 0xFFFF5C5C : f.score() >= 150 ? 0xFFFFD166 : 0xFF5BE08A;
+            int col = f.score() >= 400 ? 0xFF6A6A6A : f.score() >= 150 ? 0xFFE6E6E6 : 0xFFD8D8D8;
             for (int i = 0; i <= 2; i++) g.fill(p[0] - i, p[1] - 2 + i, p[0] + i + 1, p[1] - 1 + i, col);
             for (int i = 0; i < 2; i++) g.fill(p[0] - 1 + i, p[1] + 1 + i, p[0] + 2 - i, p[1] + 2 + i, col);
         }
         if (players.get()) for (Player o : mc.level.players()) {
             if (o == mc.player || FakeEntities.is(o)) continue;
             int[] p = map(o.getX(), o.getZ(), px, pz, scale, cos, sin, S);
-            g.fill(p[0] - 1, p[1] - 1, p[0] + 2, p[1] + 2, Friends.isFriend(o) ? 0xFF5BE08A : 0xFFFF5C5C);
+            g.fill(p[0] - 1, p[1] - 1, p[0] + 2, p[1] + 2, Friends.isFriend(o) ? 0xFFD8D8D8 : 0xFF6A6A6A);
         }
         g.disableScissor();
         // you
@@ -100,7 +100,7 @@ public class Minimap extends HudElement {
         }
         // north marker
         int[] n = clampEdge(new int[]{(int) (c + (-sin) * S), (int) (c - cos * S)}, S);
-        g.text(font(), "N", n[0] - 2, n[1] - 4, 0xFFFF6B6B, true);
+        g.text(font(), "N", n[0] - 2, n[1] - 4, 0xFFFFFFFF, true);
         if (coords.get()) {
             String s = Mth.floor(px) + ", " + Mth.floor(pz);
             text(g, s, (S - tw(s)) / 2, S + 2, 0xFFA1A1A6);

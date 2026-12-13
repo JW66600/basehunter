@@ -133,11 +133,10 @@ public final class Theme {
         return ((int) ((color >>> 24) * Math.max(0, Math.min(1, a))) << 24) | (color & 0xFFFFFF);
     }
 
-    /** Green → yellow → red for a 0..1 fraction (1 = full/healthy). */
+    /** White when full, fading to dark grey when low (0..1, 1 = full). */
     public static int health(float frac) {
-        frac = Math.max(0, Math.min(1, frac));
-        int r = (int) (frac < 0.5f ? 255 : 255 * (1 - frac) * 2);
-        int gr = (int) (frac > 0.5f ? 255 : 255 * frac * 2);
-        return 0xFF000000 | r << 16 | gr << 8 | 60;
+        float f = Math.max(0, Math.min(1, frac));
+        int v = 90 + Math.round(165 * f);
+        return 0xFF000000 | v << 16 | v << 8 | v;
     }
 }

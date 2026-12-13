@@ -678,7 +678,7 @@ public class ClickGui extends Screen {
     }
 
     private static int channelValue(SettingColor c, int ch) { return switch (ch) { case 0 -> c.r; case 1 -> c.g; case 2 -> c.b; default -> c.a; }; }
-    private static int channelColor(int ch) { return switch (ch) { case 0 -> 0xE0E09A9A; case 1 -> 0xE09AE09A; case 2 -> 0xE09AA8E0; default -> 0xE0D0D0D0; }; }
+    private static int channelColor(int ch) { return switch (ch) { case 0 -> 0xE0E0E0E0; case 1 -> 0xE0B0B0B0; case 2 -> 0xE0808080; default -> 0xE0D0D0D0; }; }
 
     private void drawSetting(GuiGraphicsExtractor g, Setting<?> s, int x, int y) {
         int tx = x + 10, ty = y + 3, r = x + rw() - 4;

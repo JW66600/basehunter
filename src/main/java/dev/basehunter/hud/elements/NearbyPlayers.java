@@ -31,7 +31,7 @@ public class NearbyPlayers extends HudElement {
         int lh = 12, maxW = tw("Players");
         List<String> lines = new ArrayList<>();
         for (Player p : list) {
-            String s = (Friends.isFriend(p) ? "§a" : "§f") + p.getName().getString() + (health.get() ? " §7" + String.format("%.0f", p.getHealth() + p.getAbsorptionAmount()) + "hp" : "") + " §8" + (int) p.distanceTo(mc.player) + "m";
+            String s = (Friends.isFriend(p) ? "§f" : "§f") + p.getName().getString() + (health.get() ? " §7" + String.format("%.0f", p.getHealth() + p.getAbsorptionAmount()) + "hp" : "") + " §8" + (int) p.distanceTo(mc.player) + "m";
             lines.add(s);
             maxW = Math.max(maxW, tw(s));
         }

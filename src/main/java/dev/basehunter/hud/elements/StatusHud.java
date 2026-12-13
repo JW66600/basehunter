@@ -22,17 +22,17 @@ public class StatusHud extends HudElement {
         List<String> tags = new ArrayList<>();
         List<Integer> cols = new ArrayList<>();
         boolean blink = System.currentTimeMillis() / 400 % 2 == 0;
-        if (p.getHealth() + p.getAbsorptionAmount() <= lowHealth.get()) { tags.add("LOW HEALTH"); cols.add(blink ? 0xFFFF4D4D : 0xFFB03030); }
-        if (p.fallDistance >= fallWarn.get() && !p.isFallFlying()) { tags.add("FALLING " + (int) p.fallDistance); cols.add(0xFFFFD166); }
-        if (p.isOnFire() && !p.fireImmune()) { tags.add("ON FIRE"); cols.add(0xFFFF8C42); }
-        if (p.getFoodData().getFoodLevel() <= 6) { tags.add("HUNGRY"); cols.add(0xFFE0A050); }
-        if (p.getAirSupply() < p.getMaxAirSupply() && p.isUnderWater()) { tags.add("AIR " + Math.max(0, p.getAirSupply() / 20)); cols.add(0xFF6FC3FF); }
+        if (p.getHealth() + p.getAbsorptionAmount() <= lowHealth.get()) { tags.add("LOW HEALTH"); cols.add(blink ? 0xFFFFFFFF : 0xFF505050); }
+        if (p.fallDistance >= fallWarn.get() && !p.isFallFlying()) { tags.add("FALLING " + (int) p.fallDistance); cols.add(0xFFE6E6E6); }
+        if (p.isOnFire() && !p.fireImmune()) { tags.add("ON FIRE"); cols.add(0xFFB4B4B4); }
+        if (p.getFoodData().getFoodLevel() <= 6) { tags.add("HUNGRY"); cols.add(0xFFA0A0A0); }
+        if (p.getAirSupply() < p.getMaxAirSupply() && p.isUnderWater()) { tags.add("AIR " + Math.max(0, p.getAirSupply() / 20)); cols.add(0xFFC8C8C8); }
         if (movement.get()) {
             if (p.isShiftKeyDown()) { tags.add("SNEAK"); cols.add(0xFFA1A1A6); }
             if (p.isSprinting()) { tags.add("SPRINT"); cols.add(0xFFF4F4F5); }
             if (p.getAbilities().flying) { tags.add("FLYING"); cols.add(0xFFF4F4F5); }
             if (p.isFallFlying()) { tags.add("ELYTRA"); cols.add(0xFFF4F4F5); }
-            if (p.isSwimming()) { tags.add("SWIM"); cols.add(0xFF6FC3FF); }
+            if (p.isSwimming()) { tags.add("SWIM"); cols.add(0xFFC8C8C8); }
         }
         if (tags.isEmpty() && editing()) { tags.add("STATUS"); cols.add(0xFFA1A1A6); }
         if (tags.isEmpty()) return false;

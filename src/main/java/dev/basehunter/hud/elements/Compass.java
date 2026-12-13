@@ -31,7 +31,7 @@ public class Compass extends HudElement {
             if (i % 3 == 0) {
                 String n = names[i / 3];
                 int col = n.length() == 1 ? 0xFFF4F4F5 : 0xFFA1A1A6;
-                centered(g, n, x, 4, n.equals("N") ? 0xFFFF6B6B : col);
+                centered(g, n, x, 4, n.equals("N") ? 0xFFFFFFFF : col);
             } else g.fill(x, 8, x + 1, 12, 0x60FFFFFF);
         }
         if (waypoints.get()) {

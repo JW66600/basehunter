@@ -9,5 +9,5 @@ public class PingHud extends TextElement {
         return info == null ? -1 : info.getLatency();
     }
     @Override protected String value() { int p = ping(); return p < 0 ? "-" : p + " ms"; }
-    @Override protected int valueColor() { int p = ping(); return p < 80 ? 0xFFF4F4F5 : p < 180 ? 0xFFFFD166 : 0xFFFF6B6B; }
+    @Override protected int valueColor() { int p = ping(); return p < 80 ? 0xFFF4F4F5 : p < 180 ? 0xFFE6E6E6 : 0xFFFFFFFF; }
 }

@@ -12,7 +12,7 @@ import java.util.List;
 /** Active effects with level and time left; flashes when about to run out. */
 public class PotionHud extends HudElement {
     private final SettingGroup sg = settings.getDefaultGroup();
-    private final Setting<Boolean> colors = sg.add(new BoolSetting.Builder().name("effect-colors").defaultValue(true).build());
+    private final Setting<Boolean> colors = sg.add(new BoolSetting.Builder().name("effect-colors").defaultValue(false).build());
     private final Setting<Boolean> hideVanilla = sg.add(new BoolSetting.Builder().name("hide-ambient").description("Hide beacon / conduit effects.").defaultValue(false).build());
 
     public PotionHud() { super("potion-effects", "Your active effects with time left.", 1, 0.25, true); }
@@ -35,7 +35,7 @@ public class PotionHud extends HudElement {
             if (!e.isInfiniteDuration() && e.getDuration() < 200 && (System.currentTimeMillis() / 300) % 2 == 0) c = 0xFF8A8A90;
             cols.add(c);
         }
-        if (list.isEmpty()) { names.add("Speed II"); times.add("1:30"); cols.add(0xFF7CAFC6); }
+        if (list.isEmpty()) { names.add("Speed II"); times.add("1:30"); cols.add(0xFFB4B4B4); }
         int maxN = 0, maxT = 0;
         for (String n : names) maxN = Math.max(maxN, tw(n));
         for (String t : times) maxT = Math.max(maxT, tw(t));

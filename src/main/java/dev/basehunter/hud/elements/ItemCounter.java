@@ -51,7 +51,7 @@ public class ItemCounter extends HudElement {
         for (int i = 0; i < show.size(); i++) {
             int x = v ? 3 : 3 + i * cell, y = v ? 2 + i * cell + 1 : 3;
             g.item(show.get(i), x, y);
-            text(g, String.valueOf(counts.get(i)), x + 19, y + 5, counts.get(i) == 0 ? 0xFFFF6B6B : 0xFFF4F4F5);
+            text(g, String.valueOf(counts.get(i)), x + 19, y + 5, counts.get(i) == 0 ? 0xFFFFFFFF : 0xFFF4F4F5);
         }
         return true;
     }

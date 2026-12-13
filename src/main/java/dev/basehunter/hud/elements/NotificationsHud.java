@@ -96,7 +96,7 @@ public class NotificationsHud extends HudElement {
 
     private void card(GuiGraphicsExtractor g, int y, String title, String text, Notifications.Kind kind, float alpha, float progress) {
         int W = width.get(), ch = 26;
-        int col = switch (kind) { case GOOD -> 0xFF5BE08A; case WARN -> 0xFFFFD166; case BAD -> 0xFFFF5C5C; default -> 0xFFF4F4F5; };
+        int col = switch (kind) { case GOOD -> 0xFFD8D8D8; case WARN -> 0xFFE6E6E6; case BAD -> 0xFF6A6A6A; default -> 0xFFF4F4F5; };
         Theme.rrect(g, 0, y, W, y + ch, 5, Theme.alpha(0xE609090B, alpha));
         Theme.rborder(g, 0, y, W, y + ch, 5, Theme.alpha(0x26FFFFFF, alpha));
         Theme.pill(g, 4, y + 5, 7, y + ch - 5, Theme.alpha(col, alpha));

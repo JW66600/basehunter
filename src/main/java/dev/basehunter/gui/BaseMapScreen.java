@@ -95,7 +95,7 @@ public class BaseMapScreen extends Screen {
             for (int i = 1; i < path.size(); i++) {
                 int[] a = path.get(i - 1), b = path.get(i);
                 if (Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) > 2000) continue; // teleport / pearl
-                line(g, sx(a[0]), sy(a[1]), sx(b[0]), sy(b[1]), 0x9000C8FF);
+                line(g, sx(a[0]), sy(a[1]), sx(b[0]), sy(b[1]), 0x90F0F0F0);
             }
         }
 
@@ -113,7 +113,7 @@ public class BaseMapScreen extends Screen {
             if (!f.dimension().equals(dim)) continue;
             int x = (int) sx(f.x()), y = (int) sy(f.z());
             if (x < -10 || y < -10 || x > width + 10 || y > height + 10) continue;
-            int col = f.score() >= 400 ? 0xFFFF5C5C : f.score() >= 150 ? 0xFFFFD166 : 0xFF5BE08A;
+            int col = f.score() >= 400 ? 0xFF6A6A6A : f.score() >= 150 ? 0xFFE6E6E6 : 0xFFD8D8D8;
             for (int i = 0; i <= 4; i++) g.fill(x - i, y - 4 + i, x + i + 1, y - 3 + i, col);
             for (int i = 0; i < 4; i++) g.fill(x - 3 + i, y + 1 + i, x + 4 - i, y + 2 + i, col);
             if (near(mx, my, x, y, 6)) hoverText = BaseFinder.label(f) + " · " + f.x() + ", " + f.y() + ", " + f.z() + " · score " + f.score() + (f.details() == null ? "" : " · " + f.details());
@@ -122,7 +122,7 @@ public class BaseMapScreen extends Screen {
         if (BaseMap.INSTANCE == null || BaseMap.INSTANCE.showPlayers.get()) for (Player o : minecraft.level.players()) {
             if (o == p || dev.basehunter.util.FakeEntities.is(o)) continue;
             int x = (int) sx(o.getX()), y = (int) sy(o.getZ());
-            g.fill(x - 2, y - 2, x + 3, y + 3, Friends.isFriend(o) ? 0xFF5BE08A : 0xFFFF5C5C);
+            g.fill(x - 2, y - 2, x + 3, y + 3, Friends.isFriend(o) ? 0xFFD8D8D8 : 0xFF6A6A6A);
             if (near(mx, my, x, y, 5)) hoverText = o.getName().getString() + " · " + (int) o.getX() + ", " + (int) o.getZ() + " · " + (int) o.distanceTo(p) + "m";
         }
         // hotspots
@@ -130,8 +130,8 @@ public class BaseMapScreen extends Screen {
             var h = hotspots.get(i);
             int x = (int) sx(h.x()), y = (int) sy(h.z());
             int r = 5 + (int) Math.min(10, Math.sqrt(h.chunks()) * zoom / 3);
-            Theme.rborder(g, x - r, y - r, x + r + 1, y + r + 1, r, 0xE000E5FF);
-            g.text(font, String.valueOf(i + 1), x - font.width(String.valueOf(i + 1)) / 2 + 1, y - 3, 0xFF00E5FF, true);
+            Theme.rborder(g, x - r, y - r, x + r + 1, y + r + 1, r, 0xE0FFFFFF);
+            g.text(font, String.valueOf(i + 1), x - font.width(String.valueOf(i + 1)) / 2 + 1, y - 3, 0xFFFFFFFF, true);
             if (near(mx, my, x, y, r)) hoverText = "#" + (i + 1) + " " + h.kind() + " · " + h.x() + ", " + h.z() + " · " + h.chunks() + " chunks · " + Math.round(h.newRatio() * 100) + "% new around" + (h.activity() > 0 ? " · " + h.activity() + " activity" : "");
         }
         // you
@@ -143,10 +143,10 @@ public class BaseMapScreen extends Screen {
     }
 
     private int color(byte f) {
-        if (showActivity && (f & ChunkHistory.ACTIVITY) != 0) return 0xC0C060FF;
-        if (showOldGen && (f & ChunkHistory.OLD_GEN) != 0) return 0xB0FF9A30;
-        if (showNew && (f & ChunkHistory.NEW) != 0) return 0x90FF3C3C;
-        if (showOld && (f & ChunkHistory.OLD) != 0) return 0x9040E060;
+        if (showActivity && (f & ChunkHistory.ACTIVITY) != 0) return 0xC0FFFFFF;
+        if (showOldGen && (f & ChunkHistory.OLD_GEN) != 0) return 0xB0969696;
+        if (showNew && (f & ChunkHistory.NEW) != 0) return 0x905A5A5A;
+        if (showOld && (f & ChunkHistory.OLD) != 0) return 0x90C8C8C8;
         if (showSeen && (f & ChunkHistory.SEEN) != 0) return 0x40FFFFFF;
         return 0;
     }
@@ -164,8 +164,8 @@ public class BaseMapScreen extends Screen {
         }
         // origin cross
         int ox = (int) sx(0), oz = (int) sy(0);
-        g.fill(ox, 0, ox + 1, height, 0x30FF5C5C);
-        g.fill(0, oz, width, oz + 1, 0x30FF5C5C);
+        g.fill(ox, 0, ox + 1, height, 0x306A6A6A);
+        g.fill(0, oz, width, oz + 1, 0x306A6A6A);
     }
 
     private void line(GuiGraphicsExtractor g, double x1, double y1, double x2, double y2, int col) {
@@ -203,12 +203,12 @@ public class BaseMapScreen extends Screen {
         g.text(font, Dims.name(minecraft.level) + " · " + FindStore.worldName(), 16 + font.width("BASE MAP  "), 14, 0xFF636368, false);
         double km2 = seen * 256.0 / 1_000_000.0;
         g.text(font, "§7Explored §f" + seen + " §7chunks §8(" + String.format("%.2f", km2) + " km²)", 16, 26, -1, false);
-        g.text(font, "§cNew §f" + newC + "  §aOld §f" + oldC + "  §dActivity §f" + act, 16, 37, -1, false);
+        g.text(font, "§fNew §f" + newC + "  §fOld §f" + oldC + "  §fActivity §f" + act, 16, 37, -1, false);
         g.text(font, "§7Finds §f" + FindStore.FINDS.size() + "  §7Zoom §f" + (zoom >= 1 ? String.format("%.0fx", zoom) : String.format("1/%.0f", 1 / zoom)), 16, 48, -1, false);
 
         // legend toggles (bottom left)
         String[] names = {"Explored", "New", "Old", "Old gen", "Activity", "Route", "Finds", "Waypoints"};
-        int[] cols = {0xFF9A9AA0, 0xFFFF3C3C, 0xFF40E060, 0xFFFF9A30, 0xFFC060FF, 0xFF00C8FF, 0xFFFFD166, 0xFFF4F4F5};
+        int[] cols = {0xFF9A9AA0, 0xFF5A5A5A, 0xFFC8C8C8, 0xFF969696, 0xFFFFFFFF, 0xFFF0F0F0, 0xFFE6E6E6, 0xFFF4F4F5};
         boolean[] on = {showSeen, showNew, showOld, showOldGen, showActivity, showPath, showFinds, showWaypoints};
         int lx = 8, ly = height - 8 - names.length * 12 - 6;
         Theme.rrect(g, lx, ly, lx + 92, height - 8, 6, Theme.alpha(0xE609090B, a));
@@ -249,7 +249,7 @@ public class BaseMapScreen extends Screen {
             int ry = top + 2 + i * rowH - Math.round(listScroll);
             boolean hv = mx >= x && mx < x + w && my >= ry && my < ry + rowH && my >= top && my < top + h;
             if (hv) Theme.rrect(g, x + 2, ry, x + w - 2, ry + rowH - 1, 4, 0x18FFFFFF);
-            g.text(font, "§b#" + (i + 1) + " §f" + s.kind(), x + 6, ry + 2, -1, false);
+            g.text(font, "§f#" + (i + 1) + " §f" + s.kind(), x + 6, ry + 2, -1, false);
             g.text(font, "§7" + s.x() + ", " + s.z() + " §8" + s.chunks() + "ch " + Math.round(s.newRatio() * 100) + "%", x + 6, ry + 12, -1, false);
         }
         g.disableScissor();

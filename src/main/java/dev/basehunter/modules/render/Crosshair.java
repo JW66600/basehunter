@@ -46,7 +46,7 @@ public class Crosshair extends Module {
         shownGap += (target - shownGap) * 0.3f;
         int gp = Math.round(shownGap), sz = size.get(), t = thickness.get();
         int col = color.get().getPacked();
-        if (targetColor.get() && mc.crosshairPickEntity instanceof net.minecraft.world.entity.LivingEntity) col = 0xFFFF4D4D;
+        if (targetColor.get() && mc.crosshairPickEntity instanceof net.minecraft.world.entity.LivingEntity) col = 0xFFFFFFFF;
         if (outline.get()) shape(g, cx, cy, gp, sz, t, 0xB0000000, 1);
         shape(g, cx, cy, gp, sz, t, col, 0);
         if (cooldown.get() && charge < 1f) {

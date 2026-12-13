@@ -10,8 +10,8 @@ public class TpsHud extends TextElement {
     @Override protected String value() {
         String v = String.format("%.1f", ServerStats.tps());
         float silent = ServerStats.sinceLastPacket();
-        if (lag.get() && silent > 1.5f && !mc.isLocalServer()) v += " §c(lag " + String.format("%.1f", silent) + "s)";
+        if (lag.get() && silent > 1.5f && !mc.isLocalServer()) v += " §f(lag " + String.format("%.1f", silent) + "s)";
         return v;
     }
-    @Override protected int valueColor() { float t = ServerStats.tps(); return t > 18 ? 0xFFF4F4F5 : t > 14 ? 0xFFFFD166 : 0xFFFF6B6B; }
+    @Override protected int valueColor() { float t = ServerStats.tps(); return t > 18 ? 0xFFF4F4F5 : t > 14 ? 0xFFE6E6E6 : 0xFFFFFFFF; }
 }

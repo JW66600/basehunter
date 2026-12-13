@@ -23,7 +23,7 @@ public class Coordinates extends HudElement {
         String line = "§7XYZ §f" + fmt(x) + " " + fmt(y) + " " + fmt(z);
         if (other.get()) {
             if (Dims.isNether(mc.level)) line += " §8[§7" + fmt(x * 8) + " " + fmt(z * 8) + "§8]";
-            else if (Dims.isOverworld(mc.level)) line += " §8[§c" + fmt(x / 8) + " " + fmt(z / 8) + "§8]";
+            else if (Dims.isOverworld(mc.level)) line += " §8[§f" + fmt(x / 8) + " " + fmt(z / 8) + "§8]";
         }
         String line2 = null;
         if (facing.get()) {
