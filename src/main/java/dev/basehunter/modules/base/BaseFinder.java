@@ -1,0 +1,935 @@
+package dev.basehunter.modules.base;
+
+import dev.basehunter.event.ChunkDataEvent;
+import dev.basehunter.event.EventHandler;
+import dev.basehunter.event.GameLeftEvent;
+import dev.basehunter.event.PacketEvent;
+import dev.basehunter.event.Render3DEvent;
+import dev.basehunter.event.TickEvent;
+import dev.basehunter.module.Category;
+import dev.basehunter.module.Module;
+import dev.basehunter.renderer.Dir;
+import dev.basehunter.renderer.RenderUtils;
+import dev.basehunter.renderer.ShapeMode;
+import dev.basehunter.settings.*;
+import dev.basehunter.util.ChatUtils;
+import dev.basehunter.util.Color;
+import dev.basehunter.util.Dims;
+import dev.basehunter.util.FindStore;
+import dev.basehunter.util.Waypoints;
+import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.entity.TamableAnimal;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+/**
+ * Base detector.
+ * <ul>
+ *   <li>Scores every chunk by player-made blocks, with diminishing returns so one big wall can't fake a base.</li>
+ *   <li>Recognises natural structures (villages, trial chambers, ancient cities, strongholds, mineshafts, bastions,
+ *   end cities, ruined portals, monuments, ruins, jungle temples) by their signature blocks and ignores the blocks
+ *   they generate with, so they stop showing up as false bases.</li>
+ *   <li>Extra evidence: signs with writing, anything on the nether roof, tamed / name-tagged / chested animals,
+ *   variety of player blocks.</li>
+ *   <li>Joins neighbouring chunks into one base, gives its real centre (x, y, z from the blocks themselves),
+ *   a type (stash, farm, roof base, portal, base) and a confidence, and updates the find when it turns out bigger.</li>
+ *   <li>Block ESP outlines every suspicious block through walls, merged into clean shapes and coloured by type.</li>
+ *   <li>Scanning is spread over ticks with a time budget, so joining a busy server doesn't freeze the game.</li>
+ * </ul>
+ */
+public class BaseFinder extends Module {
+    public enum EspMode { Off, BasesOnly, AllSuspicious }
+
+    private static final int CAT_STORAGE = 0, CAT_REDSTONE = 1, CAT_VALUABLE = 2, CAT_BUILD = 3, CAT_PORTAL = 4, CATS = 5;
+
+    private final SettingGroup sgDetect = settings.getDefaultGroup();
+    private final SettingGroup sgAccuracy = settings.createGroup("Accuracy");
+    private final SettingGroup sgEsp = settings.createGroup("Block ESP");
+    private final SettingGroup sgBlocks = settings.createGroup("Blocks");
+    private final SettingGroup sgEntities = settings.createGroup("Entities");
+    private final SettingGroup sgAlert = settings.createGroup("Alerts");
+    private final SettingGroup sgRender = settings.createGroup("Markers");
+
+    // ---- Detection ----
+    private final Setting<Integer> threshold = sgDetect.add(new IntSetting.Builder().name("score-threshold")
+        .description("Base score needed to report it. Lower finds more, higher only finds big bases.").defaultValue(40).min(1).sliderRange(5, 300).build());
+    private final Setting<Integer> minSpawnDistance = sgDetect.add(new IntSetting.Builder().name("min-distance-from-spawn")
+        .description("Ignore everything closer than this to 0,0 (spawn is one giant ruin on most anarchy servers).").defaultValue(2000).min(0).sliderMax(50000).build());
+    private final Setting<Integer> dedupeRadius = sgDetect.add(new IntSetting.Builder().name("merge-radius")
+        .description("Finds within this many chunks of each other count as the same base.").defaultValue(6).min(0).sliderMax(32).build());
+    private final Setting<Boolean> updateFinds = sgDetect.add(new BoolSetting.Builder().name("update-finds")
+        .description("When more of a base loads in, update its score, centre and waypoint.").defaultValue(true).build());
+    private final Setting<Integer> growthAlert = sgDetect.add(new IntSetting.Builder().name("growth-alert-percent")
+        .description("Alert again when a known base's score grows by this much.").defaultValue(60).range(10, 500).visible(updateFinds::get).build());
+
+    // ---- Accuracy ----
+    private final Setting<Boolean> structureFilter = sgAccuracy.add(new BoolSetting.Builder().name("structure-filter")
+        .description("Ignore blocks that natural structures generate with, near those structures.").defaultValue(true).build());
+    private final Setting<Integer> filterStrength = sgAccuracy.add(new IntSetting.Builder().name("filter-strength")
+        .description("How much natural-structure blocks are discounted (100 = ignored completely).").defaultValue(95).range(0, 100).visible(structureFilter::get).build());
+    private final Setting<Integer> saturation = sgAccuracy.add(new IntSetting.Builder().name("saturation")
+        .description("A block type's score levels off after about this many. Stops one huge obsidian wall from counting as a base.").defaultValue(12).range(1, 64).build());
+    private final Setting<Integer> diversityBonus = sgAccuracy.add(new IntSetting.Builder().name("variety-bonus")
+        .description("Extra score for each different player block type past 2. Real bases use lots of different blocks.").defaultValue(4).range(0, 20).build());
+    private final Setting<Integer> signWeight = sgAccuracy.add(new IntSetting.Builder().name("written-sign-weight")
+        .description("Score per sign with writing on it (natural signs are always blank).").defaultValue(12).range(0, 50).build());
+    private final Setting<Integer> roofWeight = sgAccuracy.add(new IntSetting.Builder().name("nether-roof-weight")
+        .description("Score per block above the nether roof (nothing generates up there).").defaultValue(3).range(0, 20).build());
+    private final Setting<Integer> minChunkScore = sgAccuracy.add(new IntSetting.Builder().name("min-chunk-score")
+        .description("A chunk needs this much to join a base, and to show in block ESP.").defaultValue(8).range(1, 60).build());
+    private final Setting<Integer> maxCluster = sgAccuracy.add(new IntSetting.Builder().name("max-base-chunks")
+        .description("Largest group of chunks treated as one base.").defaultValue(64).range(4, 400).build());
+    private final Setting<Integer> scanBudget = sgAccuracy.add(new IntSetting.Builder().name("scan-budget-ms")
+        .description("Max milliseconds per tick spent scanning chunks. Lower = smoother, higher = faster scans.").defaultValue(3).range(1, 20).build());
+
+    // ---- Block ESP ----
+    private final Setting<EspMode> espMode = sgEsp.add(new EnumSetting.Builder<EspMode>().name("block-esp")
+        .description("Outline suspicious blocks through walls. BasesOnly: only inside reported bases.").defaultValue(EspMode.AllSuspicious).build());
+    private final Setting<ShapeMode> espShape = sgEsp.add(new EnumSetting.Builder<ShapeMode>().name("shape").defaultValue(ShapeMode.Both).build());
+    private final Setting<Boolean> espMerge = sgEsp.add(new BoolSetting.Builder().name("merge-outlines")
+        .description("Neighbouring blocks of the same kind share one outline instead of a box each.").defaultValue(true).build());
+    private final Setting<Integer> espRange = sgEsp.add(new IntSetting.Builder().name("range").description("Blocks.").defaultValue(160).range(16, 512).build());
+    private final Setting<Integer> espFill = sgEsp.add(new IntSetting.Builder().name("fill-opacity").defaultValue(28).range(0, 255).build());
+    private final Setting<Integer> espMax = sgEsp.add(new IntSetting.Builder().name("max-blocks").description("Cap on outlined blocks, for FPS.").defaultValue(6000).range(200, 50000).build());
+    private final Setting<Boolean> espStorage = sgEsp.add(new BoolSetting.Builder().name("storage").description("Chests, barrels, shulkers, ender chests.").defaultValue(true).build());
+    private final Setting<SettingColor> cStorage = sgEsp.add(new ColorSetting.Builder().name("storage-color").defaultValue(new SettingColor(255, 140, 40, 255)).build());
+    private final Setting<Boolean> espRedstone = sgEsp.add(new BoolSetting.Builder().name("redstone").description("Hoppers, pistons, observers, farms.").defaultValue(true).build());
+    private final Setting<SettingColor> cRedstone = sgEsp.add(new ColorSetting.Builder().name("redstone-color").defaultValue(new SettingColor(235, 235, 235, 255)).build());
+    private final Setting<Boolean> espValuable = sgEsp.add(new BoolSetting.Builder().name("valuable").description("Beacons, ore blocks, anvils, enchanting tables.").defaultValue(true).build());
+    private final Setting<SettingColor> cValuable = sgEsp.add(new ColorSetting.Builder().name("valuable-color").defaultValue(new SettingColor(80, 230, 255, 255)).build());
+    private final Setting<Boolean> espBuild = sgEsp.add(new BoolSetting.Builder().name("build").description("Concrete, glass, beds, banners, carpets, signs...").defaultValue(true).build());
+    private final Setting<SettingColor> cBuild = sgEsp.add(new ColorSetting.Builder().name("build-color").defaultValue(new SettingColor(150, 150, 150, 200)).build());
+    private final Setting<Boolean> espPortal = sgEsp.add(new BoolSetting.Builder().name("portals").defaultValue(true).build());
+    private final Setting<SettingColor> cPortal = sgEsp.add(new ColorSetting.Builder().name("portal-color").defaultValue(new SettingColor(170, 90, 255, 255)).build());
+
+    // ---- Blocks ----
+    private final Setting<List<Block>> highBlocks = sgBlocks.add(new BlockListSetting.Builder().name("high-value-blocks")
+        .description("Blocks that basically never generate naturally.").defaultValue(defaultHigh()).build());
+    private final Setting<Integer> highWeight = sgBlocks.add(new IntSetting.Builder().name("high-weight").defaultValue(10).min(0).sliderMax(50).build());
+    private final Setting<List<Block>> mediumBlocks = sgBlocks.add(new BlockListSetting.Builder().name("medium-value-blocks")
+        .description("Blocks that are uncommon in nature (redstone, hoppers, portals...).").defaultValue(defaultMedium()).build());
+    private final Setting<Integer> mediumWeight = sgBlocks.add(new IntSetting.Builder().name("medium-weight").defaultValue(3).min(0).sliderMax(20).build());
+    private final Setting<List<Block>> lowBlocks = sgBlocks.add(new BlockListSetting.Builder().name("low-value-blocks")
+        .description("Blocks that also show up in villages and structures. Only matter in bulk.").defaultValue(defaultLow()).build());
+    private final Setting<Integer> lowWeight = sgBlocks.add(new IntSetting.Builder().name("low-weight").defaultValue(1).min(0).sliderMax(10).build());
+
+    // ---- Entities ----
+    private final Setting<Set<EntityType<?>>> entities = sgEntities.add(new EntityTypeListSetting.Builder().name("entities")
+        .description("Entities that hint at a base.")
+        .defaultValue(EntityTypes.ITEM_FRAME, EntityTypes.GLOW_ITEM_FRAME, EntityTypes.ARMOR_STAND, EntityTypes.END_CRYSTAL,
+            EntityTypes.HOPPER_MINECART, EntityTypes.FURNACE_MINECART, EntityTypes.TNT_MINECART)
+        .build());
+    private final Setting<Integer> entityWeight = sgEntities.add(new IntSetting.Builder().name("entity-weight").defaultValue(4).min(0).sliderMax(30).build());
+    private final Setting<Integer> tamedWeight = sgEntities.add(new IntSetting.Builder().name("tamed-pet-weight").defaultValue(8).min(0).sliderMax(30).build());
+    private final Setting<Integer> namedWeight = sgEntities.add(new IntSetting.Builder().name("name-tagged-weight").defaultValue(8).min(0).sliderMax(30).build());
+    private final Setting<Integer> chestedWeight = sgEntities.add(new IntSetting.Builder().name("chested-animal-weight")
+        .description("Donkey/mule/llama carrying a chest (mobile stash).").defaultValue(15).min(0).sliderMax(50).build());
+    private final Setting<Integer> entityScanDelay = sgEntities.add(new IntSetting.Builder().name("scan-delay").description("Ticks between entity scans.").defaultValue(20).min(1).sliderMax(100).build());
+
+    // ---- Alerts ----
+    private final Setting<Boolean> chat = sgAlert.add(new BoolSetting.Builder().name("chat").defaultValue(true).build());
+    private final Setting<Boolean> toast = sgAlert.add(new BoolSetting.Builder().name("toast").defaultValue(true).build());
+    private final Setting<Boolean> sound = sgAlert.add(new BoolSetting.Builder().name("sound").defaultValue(true).build());
+    private final Setting<Boolean> waypoint = sgAlert.add(new BoolSetting.Builder().name("add-waypoint").defaultValue(true).build());
+
+    // ---- Markers ----
+    private final Setting<Boolean> renderBeam = sgRender.add(new BoolSetting.Builder().name("beam").description("A vertical line at each base's centre.").defaultValue(true).build());
+    private final Setting<Boolean> renderTracer = sgRender.add(new BoolSetting.Builder().name("tracers").defaultValue(true).build());
+    private final Setting<Boolean> renderChunks = sgRender.add(new BoolSetting.Builder().name("chunk-outline").description("Outline the chunks a base covers.").defaultValue(false).build());
+    private final Setting<Integer> renderDistance = sgRender.add(new IntSetting.Builder().name("render-distance").description("Blocks.").defaultValue(3000).min(64).sliderMax(20000).build());
+
+    // ---- Structures ----
+    private enum Struct {
+        VILLAGE("village", 3), TRIAL("trial chamber", 2), ANCIENT_CITY("ancient city", 3), STRONGHOLD("stronghold", 3),
+        DUNGEON("dungeon/mineshaft", 1), BASTION("bastion", 2), END_CITY("end city", 2), RUINED_PORTAL("ruined portal", 1),
+        MONUMENT("ocean monument", 2), RUINS("ruins/temple", 1), JUNGLE_TEMPLE("jungle temple", 1);
+
+        final String label;
+        final int radius;
+        Struct(String label, int radius) { this.label = label; this.radius = radius; }
+    }
+
+    private static final Map<Block, Struct> SIGNATURES = new HashMap<>();
+    private static final EnumMap<Struct, Set<Block>> NATURAL = new EnumMap<>(Struct.class);
+
+    static {
+        SIGNATURES.put(Blocks.BELL, Struct.VILLAGE);
+        SIGNATURES.put(Blocks.VAULT, Struct.TRIAL);
+        SIGNATURES.put(Blocks.TRIAL_SPAWNER, Struct.TRIAL);
+        SIGNATURES.put(Blocks.SCULK_SHRIEKER, Struct.ANCIENT_CITY);
+        SIGNATURES.put(Blocks.REINFORCED_DEEPSLATE, Struct.ANCIENT_CITY);
+        SIGNATURES.put(Blocks.END_PORTAL_FRAME, Struct.STRONGHOLD);
+        SIGNATURES.put(Blocks.INFESTED_STONE_BRICKS, Struct.STRONGHOLD);
+        SIGNATURES.put(Blocks.SPAWNER, Struct.DUNGEON);
+        SIGNATURES.put(Blocks.GILDED_BLACKSTONE, Struct.BASTION);
+        SIGNATURES.put(Blocks.CRYING_OBSIDIAN, Struct.RUINED_PORTAL);
+        SIGNATURES.put(Blocks.PRISMARINE_BRICKS, Struct.MONUMENT);
+        SIGNATURES.put(Blocks.DARK_PRISMARINE, Struct.MONUMENT);
+        SIGNATURES.put(Blocks.SUSPICIOUS_SAND, Struct.RUINS);
+        SIGNATURES.put(Blocks.SUSPICIOUS_GRAVEL, Struct.RUINS);
+        // checked in combination after the scan: cobweb+rail (mineshaft), purpur in the End, jungle temple parts
+
+        natural(Struct.VILLAGE, "_bed", "chest", "barrel", "furnace", "smoker", "crafting_table", "composter", "lectern", "loom",
+            "cartography", "grindstone", "smithing", "stonecutter", "fletching", "cauldron", "brewing_stand", "bell", "glass",
+            "torch", "lantern", "_carpet", "flower_pot", "potted_", "farmland", "hay_block", "bookshelf", "terracotta", "_wool");
+        natural(Struct.TRIAL, "crafter", "dispenser", "dropper", "hopper", "chest", "barrel", "decorated_pot", "copper", "tuff",
+            "redstone", "candle", "vault", "spawner");
+        natural(Struct.ANCIENT_CITY, "candle", "chest", "_wool", "_carpet", "lantern", "soul_fire", "skull", "redstone_lamp", "sculk");
+        natural(Struct.STRONGHOLD, "iron_bars", "chest", "bookshelf", "torch", "iron_door", "button", "end_portal", "cobweb", "ladder");
+        natural(Struct.DUNGEON, "chest", "rail", "torch", "cobweb", "fence", "spawner");
+        natural(Struct.BASTION, "gold_block", "chest", "chain", "lantern", "gilded", "magma", "soul");
+        natural(Struct.RUINED_PORTAL, "obsidian", "gold_block", "netherrack", "magma", "chest", "iron_bars");
+        natural(Struct.MONUMENT, "sea_lantern", "gold_block", "sponge", "prismarine");
+        natural(Struct.RUINS, "terracotta", "decorated_pot", "glass", "candle", "tnt", "chest", "_wool", "_carpet");
+        natural(Struct.JUNGLE_TEMPLE, "piston", "repeater", "redstone", "dispenser", "tripwire", "lever", "chest");
+        NATURAL.put(Struct.END_CITY, null); // null = everything
+    }
+
+    private static void natural(Struct s, String... parts) {
+        Set<Block> set = new HashSet<>();
+        for (Block b : BuiltInRegistries.BLOCK) {
+            String path = BuiltInRegistries.BLOCK.getKey(b).getPath();
+            for (String p : parts) if (path.contains(p)) { set.add(b); break; }
+        }
+        NATURAL.put(s, set);
+    }
+
+    // ---- State ----
+    private static final class ChunkInfo {
+        final Map<Block, long[]> counts = new HashMap<>(); // block -> [count, sumX, sumY, sumZ]
+        int structs;
+        int signs; long signX, signY, signZ;
+        int roof; long roofX, roofY, roofZ;
+        long[] pos = new long[64];
+        Block[] blocks = new Block[64];
+        int n;
+
+        void addBlock(long p, Block b) {
+            if (n == pos.length) {
+                pos = Arrays.copyOf(pos, n * 2);
+                blocks = Arrays.copyOf(blocks, n * 2);
+            }
+            pos[n] = p;
+            blocks[n++] = b;
+        }
+    }
+
+    /** Running totals for one chunk or a whole base. */
+    private final class Acc {
+        double score, wx, wy, wz, w, blockPoints;
+        final double[] cat = new double[CATS];
+        double roofPts, signPts, entityPts;
+        final Map<Block, Integer> counts = new HashMap<>();
+        int signs, roof, filtered;
+
+        void point(double x, double y, double z, double weight) {
+            wx += x * weight; wy += y * weight; wz += z * weight; w += weight;
+        }
+    }
+
+    private record BaseRec(String dim, Set<Long> chunks, FindStore.Find[] find, boolean adopted) {}
+
+    private final Map<Long, ChunkInfo> infos = new HashMap<>();
+    private final Map<Long, double[]> entityScores = new HashMap<>(); // chunk -> [score, sumX, sumY, sumZ]
+    private final Map<Block, Integer> weights = new HashMap<>();
+    private final Map<Block, Integer> cats = new HashMap<>();
+    private final Set<Block> interest = new HashSet<>();
+    private final ConcurrentLinkedQueue<Long> queue = new ConcurrentLinkedQueue<>();
+    private final Set<Long> queued = ConcurrentHashMap.newKeySet();
+    private final Map<Long, Long> rescanAt = new ConcurrentHashMap<>();
+    private final List<BaseRec> bases = new ArrayList<>();
+    private final Set<Long> scanned = new HashSet<>();
+    private final Map<Long, Integer> pendingEval = new LinkedHashMap<>(); // chunk -> tick it was queued
+
+    // ESP buffers, rebuilt when something changes
+    private long[] espPos = new long[0];
+    private byte[] espCat = new byte[0], espExcl = new byte[0];
+    private int espN;
+    private boolean espDirty;
+    private int timer, ticks;
+    private String infoDim = "";
+
+    public static BaseFinder INSTANCE;
+
+    public BaseFinder() {
+        super(Category.BaseHunting, "base-finder", "Finds bases: scores chunks for player-made blocks, filters natural structures, outlines suspicious blocks.");
+        INSTANCE = this;
+    }
+
+    @Override
+    public void onActivate() {
+        rebuildWeights();
+        if (mc.level != null && mc.player != null) {
+            int r = mc.options.renderDistance().get();
+            ChunkPos c = mc.player.chunkPosition();
+            for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) enqueue(ChunkPos.pack(c.x() + x, c.z() + z));
+        }
+    }
+
+    @Override
+    public void onDeactivate() {
+        clearScan();
+    }
+
+    @EventHandler
+    private void onGameLeft(GameLeftEvent event) {
+        clearScan();
+        bases.clear();
+    }
+
+    private void clearScan() {
+        infos.clear();
+        entityScores.clear();
+        scanned.clear();
+        pendingEval.clear();
+        queue.clear();
+        queued.clear();
+        rescanAt.clear();
+        espN = 0;
+    }
+
+    private void rebuildWeights() {
+        weights.clear();
+        cats.clear();
+        interest.clear();
+        for (Block b : lowBlocks.get()) weights.put(b, lowWeight.get());
+        for (Block b : mediumBlocks.get()) weights.put(b, mediumWeight.get());
+        for (Block b : highBlocks.get()) weights.put(b, highWeight.get());
+        for (Block b : weights.keySet()) cats.put(b, category(b));
+        interest.addAll(weights.keySet());
+        interest.addAll(SIGNATURES.keySet());
+        interest.addAll(List.of(Blocks.COBWEB, Blocks.RAIL, Blocks.PURPUR_BLOCK, Blocks.PURPUR_PILLAR,
+            Blocks.CHISELED_STONE_BRICKS, Blocks.MOSSY_COBBLESTONE, Blocks.TRIPWIRE_HOOK));
+    }
+
+    private static int category(Block b) {
+        String p = BuiltInRegistries.BLOCK.getKey(b).getPath();
+        if (p.contains("shulker_box") || p.contains("chest") || p.equals("barrel")) return CAT_STORAGE;
+        if (p.equals("nether_portal") || p.equals("end_portal_frame")) return CAT_PORTAL;
+        if (p.contains("hopper") || p.contains("observer") || p.contains("piston") || p.contains("comparator") || p.contains("repeater")
+            || p.contains("dropper") || p.contains("dispenser") || p.contains("slime") || p.contains("honey_block") || p.contains("redstone")
+            || p.contains("rail") || p.contains("target") || p.contains("crafter") || p.contains("note_block") || p.contains("daylight")) return CAT_REDSTONE;
+        if (p.equals("beacon") || p.contains("netherite_block") || p.equals("diamond_block") || p.equals("emerald_block") || p.contains("anvil")
+            || p.equals("enchanting_table") || p.equals("conduit") || p.equals("respawn_anchor") || p.equals("lodestone") || p.equals("gold_block")
+            || p.contains("dragon_head") || p.contains("wither_skeleton")) return CAT_VALUABLE;
+        return CAT_BUILD;
+    }
+
+    // ---- Scanning (budgeted) ----
+
+    private void enqueue(long key) {
+        if (queued.add(key)) queue.add(key);
+    }
+
+    @EventHandler
+    private void onChunkData(ChunkDataEvent event) {
+        enqueue(event.chunk().getPos().pack());
+    }
+
+    @EventHandler
+    private void onPacket(PacketEvent.Receive event) {
+        // Blocks changed while we're here (someone building, chests placed): rescan that chunk, at most every 2 s.
+        if (event.packet instanceof ClientboundBlockUpdatePacket p) {
+            if (interest.contains(p.getBlockState().getBlock()) || p.getBlockState().isAir()) scheduleRescan(p.getPos());
+        } else if (event.packet instanceof ClientboundSectionBlocksUpdatePacket p) {
+            p.runUpdates((pos, state) -> { if (interest.contains(state.getBlock())) scheduleRescan(pos); });
+        }
+    }
+
+    private void scheduleRescan(BlockPos pos) {
+        rescanAt.putIfAbsent(ChunkPos.pack(pos.getX() >> 4, pos.getZ() >> 4), System.currentTimeMillis() + 2000);
+    }
+
+    @EventHandler
+    private void onTick(TickEvent.Post event) {
+        if (mc.level == null || mc.player == null) return;
+        ticks++;
+        String dim = Dims.name(mc.level);
+        if (!dim.equals(infoDim)) { infoDim = dim; clearScan(); onActivate(); }
+
+        long now = System.currentTimeMillis();
+        if (!rescanAt.isEmpty()) rescanAt.entrySet().removeIf(e -> { if (e.getValue() <= now) { enqueue(e.getKey()); return true; } return false; });
+
+        if (weights.isEmpty()) rebuildWeights();
+        long deadline = System.nanoTime() + scanBudget.get() * 1_000_000L;
+        Set<Long> evaluated = new HashSet<>();
+        Long key;
+        while (System.nanoTime() < deadline && (key = queue.poll()) != null) {
+            queued.remove(key);
+            LevelChunk c = mc.level.getChunkSource().getChunk(ChunkPos.getX(key), ChunkPos.getZ(key), false);
+            if (c == null) continue;
+            scanned.add(key);
+            boolean had = infos.containsKey(key);
+            if (scanChunk(c) || had) {
+                espDirty = true;
+                pendingEval.putIfAbsent(key, ticks);
+                ChunkInfo ci = infos.get(key);
+                if (ci != null && ci.structs != 0) {
+                    // A structure turned up: re-judge everything around it (may retract a false alarm).
+                    int cx = ChunkPos.getX(key), cz = ChunkPos.getZ(key);
+                    for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+                        long n = ChunkPos.pack(cx + dx, cz + dz);
+                        if (infos.containsKey(n)) pendingEval.putIfAbsent(n, ticks);
+                    }
+                }
+            }
+        }
+
+        // Judge a chunk only once everything around it has been scanned, so a structure in the next chunk
+        // can't be missed. Chunks at the edge of view wait for their neighbours to load (up to 10 s).
+        if (!pendingEval.isEmpty()) {
+            var it = pendingEval.entrySet().iterator();
+            while (it.hasNext()) {
+                var e = it.next();
+                long k = e.getKey();
+                if (!neighbourhoodReady(k) && ticks - e.getValue() < 200) continue;
+                it.remove();
+                if (!evaluated.contains(k)) evaluate(ChunkPos.getX(k), ChunkPos.getZ(k), evaluated);
+            }
+        }
+
+        if (++timer >= entityScanDelay.get()) {
+            timer = 0;
+            scanEntities();
+            for (long k : new ArrayList<>(entityScores.keySet())) if (!evaluated.contains(k)) evaluate(ChunkPos.getX(k), ChunkPos.getZ(k), evaluated);
+        }
+
+        if (ticks % 200 == 0) purgeFar();
+        if (espDirty && ticks % 5 == 0) rebuildEsp();
+    }
+
+    private boolean neighbourhoodReady(long key) {
+        int cx = ChunkPos.getX(key), cz = ChunkPos.getZ(key);
+        for (int dx = -2; dx <= 2; dx++) for (int dz = -2; dz <= 2; dz++) {
+            long n = ChunkPos.pack(cx + dx, cz + dz);
+            if (queued.contains(n)) return false;
+            if (!scanned.contains(n)) {
+                if (mc.level.getChunkSource().getChunk(cx + dx, cz + dz, false) != null) return false; // loaded, scan pending
+                return false; // not loaded yet: wait for it
+            }
+        }
+        return true;
+    }
+
+    /** @return true if the chunk has anything of interest. */
+    private boolean scanChunk(LevelChunk chunk) {
+        ChunkPos pos = chunk.getPos();
+        long key = pos.pack();
+        FindStore.chunksScanned++;
+        if (Math.hypot(pos.getMiddleBlockX(), pos.getMiddleBlockZ()) < minSpawnDistance.get()) { infos.remove(key); return false; }
+
+        boolean nether = Dims.isNether(mc.level), end = Dims.isEnd(mc.level);
+        ChunkInfo ci = new ChunkInfo();
+        LevelChunkSection[] sections = chunk.getSections();
+        int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ();
+
+        for (int i = 0; i < sections.length; i++) {
+            LevelChunkSection section = sections[i];
+            if (section == null || section.hasOnlyAir()) continue;
+            int by = chunk.getSectionYFromSectionIndex(i) << 4;
+            boolean roof = nether && by >= 128;
+            if (!roof && !section.maybeHas(s -> interest.contains(s.getBlock()))) continue;
+
+            for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+                BlockState state = section.getBlockState(x, y, z);
+                if (state.isAir()) continue;
+                Block block = state.getBlock();
+                int wx = bx + x, wy = by + y, wz = bz + z;
+                if (roof && block != Blocks.BEDROCK) {
+                    ci.roof++; ci.roofX += wx; ci.roofY += wy; ci.roofZ += wz;
+                }
+                if (!interest.contains(block)) continue;
+                long[] c = ci.counts.computeIfAbsent(block, b -> new long[4]);
+                c[0]++; c[1] += wx; c[2] += wy; c[3] += wz;
+                Struct sig = SIGNATURES.get(block);
+                if (sig != null) ci.structs |= 1 << sig.ordinal();
+                if (weights.containsKey(block) && ci.n < 4096) ci.addBlock(BlockPos.asLong(wx, wy, wz), block);
+            }
+        }
+
+        if (ci.counts.containsKey(Blocks.COBWEB) && ci.counts.containsKey(Blocks.RAIL)) ci.structs |= 1 << Struct.DUNGEON.ordinal();
+        if (end && (ci.counts.containsKey(Blocks.PURPUR_BLOCK) || ci.counts.containsKey(Blocks.PURPUR_PILLAR))) ci.structs |= 1 << Struct.END_CITY.ordinal();
+        if (ci.counts.containsKey(Blocks.CHISELED_STONE_BRICKS) && ci.counts.containsKey(Blocks.MOSSY_COBBLESTONE) && ci.counts.containsKey(Blocks.TRIPWIRE_HOOK))
+            ci.structs |= 1 << Struct.JUNGLE_TEMPLE.ordinal();
+
+        for (BlockEntity be : chunk.getBlockEntities().values()) {
+            if (be instanceof SignBlockEntity sign && hasWriting(sign)) {
+                BlockPos p = be.getBlockPos();
+                ci.signs++; ci.signX += p.getX(); ci.signY += p.getY(); ci.signZ += p.getZ();
+            }
+        }
+
+        boolean any = ci.n > 0 || ci.structs != 0 || ci.signs > 0 || ci.roof > 0;
+        if (any) infos.put(key, ci);
+        else if (infos.remove(key) != null) return true;
+        return any;
+    }
+
+    private static boolean hasWriting(SignBlockEntity s) {
+        for (var line : s.getFrontText().getMessages(false)) if (!line.getString().isBlank()) return true;
+        for (var line : s.getBackText().getMessages(false)) if (!line.getString().isBlank()) return true;
+        return false;
+    }
+
+    private void scanEntities() {
+        entityScores.clear();
+        for (Entity e : mc.level.entitiesForRendering()) {
+            if (dev.basehunter.util.FakeEntities.is(e) || e == mc.player || e instanceof net.minecraft.world.entity.player.Player) continue;
+            int w = 0;
+            if (entities.get().contains(e.getType())) w += entityWeight.get();
+            if (e instanceof TamableAnimal t && t.isTame()) w += tamedWeight.get();
+            if (e instanceof net.minecraft.world.entity.animal.equine.AbstractChestedHorse h && h.hasChest()) w += chestedWeight.get();
+            if (e.hasCustomName()) w += namedWeight.get();
+            if (w == 0) continue;
+            ChunkPos cp = e.chunkPosition();
+            if (Math.hypot(cp.getMiddleBlockX(), cp.getMiddleBlockZ()) < minSpawnDistance.get()) continue;
+            double[] d = entityScores.computeIfAbsent(cp.pack(), k -> new double[4]);
+            d[0] += w; d[1] += e.getX() * w; d[2] += e.getY() * w; d[3] += e.getZ() * w;
+        }
+    }
+
+    private void purgeFar() {
+        ChunkPos c = mc.player.chunkPosition();
+        int keep = Math.max(48, mc.options.renderDistance().get() + 16);
+        scanned.removeIf(k -> Math.max(Math.abs(ChunkPos.getX(k) - c.x()), Math.abs(ChunkPos.getZ(k) - c.z())) > keep);
+        if (infos.entrySet().removeIf(e -> Math.max(Math.abs(ChunkPos.getX(e.getKey()) - c.x()), Math.abs(ChunkPos.getZ(e.getKey()) - c.z())) > keep)) espDirty = true;
+    }
+
+    // ---- Scoring ----
+
+    /** Structures whose area reaches this chunk. */
+    private int nearStructs(int cx, int cz) {
+        if (!structureFilter.get()) return 0;
+        int mask = 0;
+        for (int dx = -3; dx <= 3; dx++) for (int dz = -3; dz <= 3; dz++) {
+            ChunkInfo o = infos.get(ChunkPos.pack(cx + dx, cz + dz));
+            if (o == null || o.structs == 0) continue;
+            int d = Math.max(Math.abs(dx), Math.abs(dz));
+            for (Struct s : Struct.values()) if ((o.structs & (1 << s.ordinal())) != 0 && d <= s.radius) mask |= 1 << s.ordinal();
+        }
+        return mask;
+    }
+
+    private boolean natural(Block b, int mask) {
+        if (mask == 0) return false;
+        for (Struct s : Struct.values()) {
+            if ((mask & (1 << s.ordinal())) == 0) continue;
+            Set<Block> set = NATURAL.get(s);
+            if (set == null || set.contains(b)) return true;
+        }
+        return false;
+    }
+
+    /** Scores one chunk into acc (if given) and returns its score. */
+    private double scoreChunk(int cx, int cz, Acc acc) {
+        long key = ChunkPos.pack(cx, cz);
+        ChunkInfo ci = infos.get(key);
+        double[] ent = entityScores.get(key);
+        if (ci == null && ent == null) return 0;
+        double score = 0;
+        if (ci != null) {
+            int mask = nearStructs(cx, cz);
+            double keep = 1 - filterStrength.get() / 100.0;
+            int sat = saturation.get();
+            int variety = 0;
+            for (var e : ci.counts.entrySet()) {
+                Integer w0 = weights.get(e.getKey());
+                if (w0 == null || w0 == 0) continue;
+                long[] c = e.getValue();
+                boolean nat = natural(e.getKey(), mask);
+                double w = nat ? w0 * keep : w0;
+                double pts = w * sat * (1 - Math.exp(-c[0] / (double) sat));
+                score += pts;
+                if (!nat && w0 >= mediumWeight.get()) variety++;
+                if (acc != null) {
+                    if (nat) acc.filtered |= mask;
+                    acc.blockPoints += pts;
+                    acc.cat[cats.getOrDefault(e.getKey(), CAT_BUILD)] += pts;
+                    if (!nat) acc.counts.merge(e.getKey(), (int) c[0], Integer::sum);
+                    if (pts > 0.01) acc.point(c[1] / (double) c[0], c[2] / (double) c[0], c[3] / (double) c[0], pts);
+                }
+            }
+            double vb = Math.max(0, variety - 2) * diversityBonus.get();
+            double sp = signWeight.get() * 6 * (1 - Math.exp(-ci.signs / 6.0));
+            double rp = roofWeight.get() * 40 * (1 - Math.exp(-ci.roof / 40.0));
+            score += vb + sp + rp;
+            if (acc != null) {
+                acc.signs += ci.signs; acc.roof += ci.roof; acc.signPts += sp; acc.roofPts += rp;
+                if (ci.signs > 0) acc.point(ci.signX / (double) ci.signs, ci.signY / (double) ci.signs, ci.signZ / (double) ci.signs, sp);
+                if (ci.roof > 0) acc.point(ci.roofX / (double) ci.roof, ci.roofY / (double) ci.roof, ci.roofZ / (double) ci.roof, rp);
+            }
+        }
+        if (ent != null) {
+            score += ent[0];
+            if (acc != null) { acc.entityPts += ent[0]; acc.point(ent[1] / ent[0], ent[2] / ent[0], ent[3] / ent[0], ent[0]); }
+        }
+        if (acc != null) acc.score += score;
+        return score;
+    }
+
+    /** Groups neighbouring scoring chunks into one base, then reports or updates it. */
+    private void evaluate(int sx, int sz, Set<Long> evaluated) {
+        int min = minChunkScore.get();
+        Map<Long, Double> memo = new HashMap<>();
+        java.util.function.LongToDoubleFunction sc = k -> memo.computeIfAbsent(k, kk -> scoreChunk(ChunkPos.getX(kk), ChunkPos.getZ(kk), null));
+        long seed = ChunkPos.pack(sx, sz);
+        if (sc.applyAsDouble(seed) < min) { retract(Set.of(seed)); return; }
+
+        Set<Long> cluster = new LinkedHashSet<>();
+        ArrayDeque<Long> open = new ArrayDeque<>(List.of(seed));
+        while (!open.isEmpty() && cluster.size() < maxCluster.get()) {
+            long k = open.poll();
+            if (cluster.contains(k) || sc.applyAsDouble(k) < min) continue;
+            cluster.add(k);
+            int x = ChunkPos.getX(k), z = ChunkPos.getZ(k);
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                long n = ChunkPos.pack(x + dx, z + dz);
+                if (!cluster.contains(n)) open.add(n);
+            }
+        }
+        // Edges of the base: weaker neighbouring chunks still count.
+        Set<Long> all = new LinkedHashSet<>(cluster);
+        for (long k : cluster) {
+            int x = ChunkPos.getX(k), z = ChunkPos.getZ(k);
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+                long n = ChunkPos.pack(x + dx, z + dz);
+                if (sc.applyAsDouble(n) > 0) all.add(n);
+            }
+        }
+        evaluated.addAll(all);
+
+        Acc acc = new Acc();
+        for (long k : all) scoreChunk(ChunkPos.getX(k), ChunkPos.getZ(k), acc);
+        if (acc.score < threshold.get() || acc.w <= 0) { retract(all); return; }
+        report(all, acc);
+    }
+
+    /** Withdraws this session's finds in these chunks that a newly seen structure explains away. */
+    private void retract(Set<Long> chunks) {
+        String dim = infoDim;
+        for (BaseRec b : new ArrayList<>(bases)) {
+            if (b.adopted() || !b.dim().equals(dim) || Collections.disjoint(b.chunks(), chunks)) continue;
+            Acc a = new Acc();
+            for (long k : b.chunks()) scoreChunk(ChunkPos.getX(k), ChunkPos.getZ(k), a);
+            if (a.score >= threshold.get() * 0.6 || a.filtered == 0) continue;
+            FindStore.Find f = b.find()[0];
+            bases.remove(b);
+            FindStore.remove(f);
+            Waypoints.remove(f.dimension(), f.x(), f.z());
+            List<String> names = new ArrayList<>();
+            for (Struct s : Struct.values()) if ((a.filtered & (1 << s.ordinal())) != 0) names.add(s.label);
+            if (chat.get()) info("False alarm at %d, %d: it's a %s. Removed.", f.x(), f.z(), String.join("/", names));
+            espDirty = true;
+        }
+    }
+
+    private String type(Acc a) {
+        String t = baseType(a);
+        return a.score >= threshold.get() * 5 ? "mega " + t : t;
+    }
+
+    private String baseType(Acc a) {
+        double bp = Math.max(1, a.blockPoints);
+        if (a.roofPts >= a.score * 0.4) return "roof base";
+        if (a.cat[CAT_STORAGE] >= bp * 0.45 && a.cat[CAT_STORAGE] >= highWeight.get() * 3) return "stash";
+        if (a.cat[CAT_REDSTONE] >= bp * 0.45) return "farm";
+        if (a.cat[CAT_PORTAL] >= bp * 0.5) return "portal";
+        return "base";
+    }
+
+    private int confidence(Acc a) {
+        double c = 1 - Math.exp(-1.1 * a.score / threshold.get());
+        if (a.filtered != 0) c *= 0.85;
+        int distinct = a.counts.size();
+        if (distinct <= 1 && a.signs == 0 && a.entityPts == 0) c *= 0.75; // one block type only: could be a natural fluke
+        return (int) Math.round(Mth.clamp(c, 0, 0.99) * 100);
+    }
+
+    private void report(Set<Long> chunks, Acc a) {
+        String dim = Dims.name(mc.level);
+        int x = (int) Math.floor(a.wx / a.w), y = (int) Math.floor(a.wy / a.w), z = (int) Math.floor(a.wz / a.w);
+        int score = (int) Math.round(a.score);
+        String type = type(a);
+        int conf = confidence(a);
+        String details = conf + "% | " + describe(a);
+
+        BaseRec rec = null;
+        int r = dedupeRadius.get();
+        for (BaseRec b : bases) {
+            if (!b.dim().equals(dim)) continue;
+            FindStore.Find f = b.find()[0];
+            if (!Collections.disjoint(b.chunks(), chunks) || (Math.abs((f.x() >> 4) - (x >> 4)) <= r && Math.abs((f.z() >> 4) - (z >> 4)) <= r)) { rec = b; break; }
+        }
+        if (rec == null) {
+            // Known from an earlier session? adopt it quietly.
+            for (FindStore.Find f : FindStore.FINDS) {
+                if (!f.dimension().equals(dim)) continue;
+                if (Math.abs((f.x() >> 4) - (x >> 4)) <= r && Math.abs((f.z() >> 4) - (z >> 4)) <= r) {
+                    rec = new BaseRec(dim, new HashSet<>(chunks), new FindStore.Find[]{f}, true);
+                    bases.add(rec);
+                    break;
+                }
+            }
+        }
+
+        FindStore.Find find = new FindStore.Find(type, dim, x, y, z, score, details, System.currentTimeMillis());
+        if (rec == null) {
+            bases.add(new BaseRec(dim, new HashSet<>(chunks), new FindStore.Find[]{find}, false));
+            FindStore.add(find);
+            if (waypoint.get()) Waypoints.add(waypointName(find), dim, x, y, z);
+            alert(find, false);
+            return;
+        }
+
+        rec.chunks().addAll(chunks);
+        FindStore.Find old = rec.find()[0];
+        if (!updateFinds.get() || score <= old.score()) return;
+        boolean grew = score >= old.score() * (1 + growthAlert.get() / 100.0);
+        rec.find()[0] = find;
+        FindStore.replace(old, find, grew);
+        if (waypoint.get()) Waypoints.replace(old.dimension(), old.x(), old.z(), waypointName(find), x, y, z);
+        if (grew) alert(find, true);
+    }
+
+    private static String waypointName(FindStore.Find f) {
+        return cap(f.type()) + " " + f.score() + " (" + f.x() + "," + f.z() + ")";
+    }
+
+    private String describe(Acc a) {
+        StringBuilder sb = new StringBuilder();
+        List<Map.Entry<Block, Integer>> top = new ArrayList<>(a.counts.entrySet());
+        top.sort((p, q) -> Double.compare(weights.getOrDefault(q.getKey(), 0) * Math.min(q.getValue(), 12), weights.getOrDefault(p.getKey(), 0) * Math.min(p.getValue(), 12)));
+        for (int i = 0; i < Math.min(5, top.size()); i++) {
+            if (!sb.isEmpty()) sb.append(", ");
+            sb.append(top.get(i).getValue()).append("x ").append(BuiltInRegistries.BLOCK.getKey(top.get(i).getKey()).getPath());
+        }
+        if (a.signs > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.signs).append(" written sign").append(a.signs > 1 ? "s" : "");
+        if (a.roof > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.roof).append(" blocks on nether roof");
+        if (a.entityPts > 0) sb.append(sb.isEmpty() ? "" : ", ").append("entities +").append((int) a.entityPts);
+        if (a.filtered != 0) {
+            List<String> names = new ArrayList<>();
+            for (Struct s : Struct.values()) if ((a.filtered & (1 << s.ordinal())) != 0) names.add(s.label);
+            sb.append(" (ignored ").append(String.join("/", names)).append(" blocks)");
+        }
+        return sb.toString();
+    }
+
+    private void alert(FindStore.Find f, boolean grew) {
+        String what = cap(f.type());
+        String conf = f.details().contains("%") ? f.details().substring(0, f.details().indexOf('%') + 1) : "";
+        if (chat.get()) {
+            if (grew) info("(highlight)%s grew(default) at (highlight)%d %d %d(default) [%s] now score (highlight)%d(default) %s", what, f.x(), f.y(), f.z(), f.dimension(), f.score(), conf);
+            else info("(highlight)%s found(default) at (highlight)%d %d %d(default) [%s] score (highlight)%d(default), %s sure - %s",
+                what, f.x(), f.y(), f.z(), f.dimension(), f.score(), conf, f.details().substring(f.details().indexOf('|') + 1).trim());
+        }
+        if (toast.get()) ChatUtils.toast("Base Hunter", what + (grew ? " grew: " : ": ") + f.x() + ", " + f.z() + " (" + conf + ")");
+        if (sound.get() && mc.player != null) mc.player.playSound(grew ? SoundEvents.NOTE_BLOCK_PLING.value() : SoundEvents.EXPERIENCE_ORB_PICKUP, 1f, grew ? 1.2f : 0.6f);
+    }
+
+    private static String cap(String s) {
+        return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
+    }
+
+    // ---- Block ESP ----
+
+    private boolean inBase(long chunkKey) {
+        String dim = infoDim;
+        for (BaseRec b : bases) if (b.dim().equals(dim) && b.chunks().contains(chunkKey)) return true;
+        return false;
+    }
+
+    private void rebuildEsp() {
+        espDirty = false;
+        espN = 0;
+        if (espMode.get() == EspMode.Off || mc.player == null) return;
+        ChunkPos pc = mc.player.chunkPosition();
+        int rc = (espRange.get() >> 4) + 1;
+        int min = minChunkScore.get();
+        Long2ByteOpenHashMap map = new Long2ByteOpenHashMap();
+        int max = espMax.get();
+        outer:
+        for (var e : infos.entrySet()) {
+            long key = e.getKey();
+            int cx = ChunkPos.getX(key), cz = ChunkPos.getZ(key);
+            if (Math.abs(cx - pc.x()) > rc || Math.abs(cz - pc.z()) > rc) continue;
+            if (espMode.get() == EspMode.BasesOnly ? !inBase(key) : scoreChunk(cx, cz, null) < min) continue;
+            ChunkInfo ci = e.getValue();
+            int mask = nearStructs(cx, cz);
+            for (int i = 0; i < ci.n; i++) {
+                if (natural(ci.blocks[i], mask)) continue;
+                int cat = cats.getOrDefault(ci.blocks[i], CAT_BUILD);
+                if (!catOn(cat)) continue;
+                map.put(ci.pos[i], (byte) cat);
+                if (map.size() >= max) break outer;
+            }
+        }
+        int n = map.size();
+        if (espPos.length < n) { espPos = new long[n]; espCat = new byte[n]; espExcl = new byte[n]; }
+        boolean merge = espMerge.get();
+        for (var it = map.long2ByteEntrySet().fastIterator(); it.hasNext(); ) {
+            var en = it.next();
+            long p = en.getLongKey();
+            byte c = en.getByteValue();
+            byte ex = 0;
+            if (merge) {
+                if (map.get(BlockPos.offset(p, 0, 1, 0)) == c && map.containsKey(BlockPos.offset(p, 0, 1, 0))) ex |= Dir.UP;
+                if (map.containsKey(BlockPos.offset(p, 0, -1, 0)) && map.get(BlockPos.offset(p, 0, -1, 0)) == c) ex |= Dir.DOWN;
+                if (map.containsKey(BlockPos.offset(p, 0, 0, -1)) && map.get(BlockPos.offset(p, 0, 0, -1)) == c) ex |= Dir.NORTH;
+                if (map.containsKey(BlockPos.offset(p, 0, 0, 1)) && map.get(BlockPos.offset(p, 0, 0, 1)) == c) ex |= Dir.SOUTH;
+                if (map.containsKey(BlockPos.offset(p, -1, 0, 0)) && map.get(BlockPos.offset(p, -1, 0, 0)) == c) ex |= Dir.WEST;
+                if (map.containsKey(BlockPos.offset(p, 1, 0, 0)) && map.get(BlockPos.offset(p, 1, 0, 0)) == c) ex |= Dir.EAST;
+            }
+            espPos[espN] = p; espCat[espN] = c; espExcl[espN] = ex; espN++;
+        }
+    }
+
+    private boolean catOn(int cat) {
+        return switch (cat) {
+            case CAT_STORAGE -> espStorage.get();
+            case CAT_REDSTONE -> espRedstone.get();
+            case CAT_VALUABLE -> espValuable.get();
+            case CAT_PORTAL -> espPortal.get();
+            default -> espBuild.get();
+        };
+    }
+
+    private SettingColor catColor(int cat) {
+        return switch (cat) {
+            case CAT_STORAGE -> cStorage.get();
+            case CAT_REDSTONE -> cRedstone.get();
+            case CAT_VALUABLE -> cValuable.get();
+            case CAT_PORTAL -> cPortal.get();
+            default -> cBuild.get();
+        };
+    }
+
+    private static final Color STASH = new Color(255, 140, 40, 255), FARM = new Color(235, 235, 235, 255), ROOF = new Color(200, 80, 255, 255),
+        PORTAL = new Color(170, 90, 255, 255), MEGA = new Color(255, 60, 60, 255), BASE = new Color(255, 200, 60, 255);
+
+    private static Color typeColor(String type) {
+        return switch (type) {
+            case "stash" -> STASH;
+            case "farm" -> FARM;
+            case "roof base" -> ROOF;
+            case "portal" -> PORTAL;
+            default -> type.startsWith("mega ") ? MEGA : BASE;
+        };
+    }
+
+    @EventHandler
+    private void onRender(Render3DEvent event) {
+        if (mc.player == null || mc.level == null) return;
+
+        if (espMode.get() != EspMode.Off && espN > 0) {
+            Color[] line = new Color[CATS], side = new Color[CATS];
+            for (int c = 0; c < CATS; c++) {
+                SettingColor sc = catColor(c);
+                line[c] = sc;
+                side[c] = new Color(sc.r, sc.g, sc.b, Math.min(sc.a, espFill.get()));
+            }
+            double range2 = (double) espRange.get() * espRange.get();
+            double px = mc.player.getX(), py = mc.player.getY(), pz = mc.player.getZ();
+            ShapeMode shape = espShape.get();
+            for (int i = 0; i < espN; i++) {
+                long p = espPos[i];
+                int x = BlockPos.getX(p), y = BlockPos.getY(p), z = BlockPos.getZ(p);
+                double dx = x + 0.5 - px, dy = y + 0.5 - py, dz = z + 0.5 - pz;
+                if (dx * dx + dy * dy + dz * dz > range2) continue;
+                int c = espCat[i];
+                event.renderer.box(x, y, z, x + 1, y + 1, z + 1, side[c], line[c], shape, espExcl[i]);
+            }
+        }
+
+        String dim = Dims.name(mc.level);
+        int bottom = mc.level.getMinY(), top = bottom + mc.level.dimensionType().height();
+        for (FindStore.Find f : FindStore.FINDS) {
+            if (!f.dimension().equals(dim)) continue;
+            if (f.distanceTo(mc.player.getX(), mc.player.getZ()) > renderDistance.get()) continue;
+            Color col = typeColor(f.type());
+            double cx = f.x() + 0.5, cz = f.z() + 0.5;
+            if (renderBeam.get()) {
+                event.renderer.line(cx, bottom, cz, cx, top, cz, col);
+                event.renderer.boxLines(f.x(), f.y(), f.z(), f.x() + 1, f.y() + 1, f.z() + 1, col, 0);
+            }
+            if (renderTracer.get()) event.renderer.line(RenderUtils.center.x, RenderUtils.center.y, RenderUtils.center.z, cx, f.y() + 0.5, cz, col);
+        }
+        if (renderChunks.get()) {
+            for (BaseRec b : bases) {
+                if (!b.dim().equals(dim)) continue;
+                Color col = typeColor(b.find()[0].type());
+                for (long k : b.chunks()) {
+                    int x1 = ChunkPos.getX(k) << 4, z1 = ChunkPos.getZ(k) << 4;
+                    event.renderer.boxLines(x1, bottom, z1, x1 + 16, top, z1 + 16, col, 0);
+                }
+            }
+        }
+    }
+
+    @Override
+    public String getInfoString() {
+        return FindStore.FINDS.size() + (queue.isEmpty() ? "" : " §8(" + queue.size() + ")");
+    }
+
+    /** "Stash 94%" style label for the HUD and commands. */
+    public static String label(FindStore.Find f) {
+        String conf = f.details().contains("%") && f.details().indexOf('%') < 4 ? " " + f.details().substring(0, f.details().indexOf('%') + 1) : "";
+        return cap(f.type()) + conf;
+    }
+
+    // ---- Default block lists ----
+
+    private static List<Block> bySuffix(String... suffixes) {
+        List<Block> list = new ArrayList<>();
+        for (Block b : BuiltInRegistries.BLOCK) {
+            String path = BuiltInRegistries.BLOCK.getKey(b).getPath();
+            for (String s : suffixes) if (path.endsWith(s)) { list.add(b); break; }
+        }
+        return list;
+    }
+
+    private static List<Block> defaultHigh() {
+        List<Block> l = new ArrayList<>(bySuffix("shulker_box", "_concrete", "_concrete_powder", "_stained_glass", "_stained_glass_pane"));
+        l.addAll(List.of(Blocks.ENDER_CHEST, Blocks.BEACON, Blocks.ENCHANTING_TABLE, Blocks.ANVIL, Blocks.CHIPPED_ANVIL,
+            Blocks.DAMAGED_ANVIL, Blocks.NETHERITE_BLOCK, Blocks.DIAMOND_BLOCK, Blocks.EMERALD_BLOCK, Blocks.CONDUIT,
+            Blocks.RESPAWN_ANCHOR, Blocks.LODESTONE, Blocks.CRAFTER, Blocks.WITHER_SKELETON_SKULL,
+            Blocks.WITHER_SKELETON_WALL_SKULL, Blocks.DRAGON_HEAD, Blocks.DRAGON_WALL_HEAD, Blocks.END_ROD));
+        return l;
+    }
+
+    private static List<Block> defaultMedium() {
+        List<Block> l = new ArrayList<>(bySuffix("_bed", "_banner", "_wall_banner", "_carpet"));
+        l.addAll(List.of(Blocks.HOPPER, Blocks.OBSERVER, Blocks.COMPARATOR, Blocks.REPEATER, Blocks.PISTON, Blocks.STICKY_PISTON,
+            Blocks.NETHER_PORTAL, Blocks.BREWING_STAND, Blocks.NOTE_BLOCK, Blocks.JUKEBOX, Blocks.DROPPER, Blocks.DAYLIGHT_DETECTOR,
+            Blocks.SLIME_BLOCK, Blocks.HONEY_BLOCK, Blocks.TARGET, Blocks.REDSTONE_LAMP, Blocks.SEA_LANTERN,
+            Blocks.IRON_BLOCK, Blocks.GOLD_BLOCK, Blocks.QUARTZ_BLOCK, Blocks.QUARTZ_PILLAR, Blocks.SMOOTH_QUARTZ,
+            Blocks.FLOWER_POT, Blocks.CAKE, Blocks.CARTOGRAPHY_TABLE, Blocks.GRINDSTONE, Blocks.LOOM, Blocks.LECTERN));
+        return l;
+    }
+
+    private static List<Block> defaultLow() {
+        List<Block> l = new ArrayList<>(bySuffix("_sign", "_hanging_sign"));
+        l.addAll(List.of(Blocks.CHEST, Blocks.TRAPPED_CHEST, Blocks.BARREL, Blocks.FURNACE, Blocks.BLAST_FURNACE, Blocks.SMOKER,
+            Blocks.CRAFTING_TABLE, Blocks.OBSIDIAN, Blocks.DISPENSER, Blocks.GLASS, Blocks.GLASS_PANE, Blocks.TORCH,
+            Blocks.WALL_TORCH, Blocks.LANTERN, Blocks.BOOKSHELF, Blocks.SMITHING_TABLE, Blocks.STONECUTTER, Blocks.COMPOSTER));
+        return l;
+    }
+}

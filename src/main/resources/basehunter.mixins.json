@@ -1,0 +1,25 @@
+{
+  "required": true,
+  "package": "dev.basehunter.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "BlockStateBaseMixin",
+    "CameraMixin",
+    "ClientPacketListenerMixin",
+    "ConnectionMixin",
+    "EntityMixin",
+    "GameRendererMixin",
+    "KeyboardInputMixin",
+    "MinecraftAccessor",
+    "MultiPlayerGameModeAccessor",
+    "ServerboundMovePlayerPacketAccessor",
+    "ShaderManagerMixin",
+    "HudMixin",
+    "EntityRenderDispatcherMixin",
+    "PlayerModelMixin",
+    "MultiPlayerGameModeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
