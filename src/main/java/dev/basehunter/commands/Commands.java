@@ -57,6 +57,22 @@ public final class Commands {
                 var em = dev.basehunter.modules.fun.Emotes.get();
                 if (a.length < 2) { msg("Emotes: (highlight)%s(default). Use .emote <name> or .emote stop, or hold B.", java.util.Arrays.stream(dev.basehunter.modules.fun.Emotes.Emote.values()).map(x -> x.name().toLowerCase()).collect(Collectors.joining(", "))); return; }
                 if (a[1].equalsIgnoreCase("stop")) { em.stop(); return; }
+                if (a[1].equalsIgnoreCase("combo")) {
+                    java.util.List<dev.basehunter.modules.fun.Emotes.Emote> list = new java.util.ArrayList<>();
+                    for (int i = 2; i < a.length; i++) {
+                        for (String part : a[i].split(",")) {
+                            if (part.isBlank()) continue;
+                            dev.basehunter.modules.fun.Emotes.Emote found = null;
+                            for (var x : dev.basehunter.modules.fun.Emotes.Emote.values())
+                                if (x.name().equalsIgnoreCase(part) || x.title.replace(" ", "").equalsIgnoreCase(part)) found = x;
+                            if (found == null) { err("Unknown emote " + part); return; }
+                            list.add(found);
+                        }
+                    }
+                    if (list.isEmpty()) { msg("Usage: (highlight).emote combo wave dab floss"); return; }
+                    mc.execute(() -> em.playCombo(list));
+                    return;
+                }
                 for (var x : dev.basehunter.modules.fun.Emotes.Emote.values())
                     if (x.name().equalsIgnoreCase(a[1]) || x.title.replace(" ", "").equalsIgnoreCase(a[1])) { mc.execute(() -> em.play(x)); return; }
                 err("Unknown emote");
@@ -69,6 +85,16 @@ public final class Commands {
                 else if (a[1].equalsIgnoreCase("load")) mc.execute(() -> { if (Config.loadProfile(n)) msg("Loaded profile (highlight)%s", n); else err("No profile named (highlight)%s", n); });
                 else err("Usage: config save|load <name> | config list");
             }
+            case "export" -> {
+                String what = a.length > 1 ? a[1].toLowerCase() : "all";
+                java.util.concurrent.CompletableFuture.runAsync(() -> {}).thenRunAsync(() -> {
+                    try {
+                        if (what.equals("png") || what.equals("all")) msg("Saved map image: §f%s", dev.basehunter.util.MapExport.png(4096));
+                        if (what.equals("xaero") || what.equals("all")) msg("Added §f%d§7 finds to Xaero's waypoints (set \"BaseHunter\"). They show up after you leave and rejoin.", dev.basehunter.util.MapExport.xaero());
+                    } catch (Exception ex) { msg("§cExport failed: %s", ex.getMessage()); }
+                }, mc);
+            }
+            case "hidden", "suspects" -> hidden(a);
             case "clearmap" -> { dev.basehunter.util.ChunkHistory.clearCurrent(); msg("Cleared the Base Map history for this dimension."); }
             case "coords" -> {
                 String c = String.format("%d %d %d", (int) Math.floor(mc.player.getX()), (int) Math.floor(mc.player.getY()), (int) Math.floor(mc.player.getZ()));
@@ -250,10 +276,51 @@ public final class Commands {
         msg("(highlight)t <module>(default) toggle | (highlight)bind <module> <key|mouse4|mmb>(default) | (highlight)unbind <module|all>(default) | (highlight)hold <module>(default) | (highlight)binds(default) | (highlight)guikey <key>");
         msg("(highlight)panic(default) all modules off | (highlight)panic restore(default) turn them back on | (highlight)killfx(default) preview the kill effect | (highlight)coords(default) copy your coords");
         msg("(highlight)set <module> [setting] [value](default) | (highlight)reset <module> [all](default) | (highlight)modules(default) | (highlight)gui(default) | (highlight)hud(default) HUD editor");
+        msg("(highlight)export [png|xaero](default) save the Base Map as an image / Xaero waypoints");
+        msg("(highlight)hidden [ender|obsidian|storage|utility|underground] [low|medium|high|veryhigh](default) list hidden-base suspects");
         msg("(highlight)map(default) Base Map | (highlight)clearmap(default) wipe its history | (highlight)config save|load|list <name>(default) profiles");
         msg("(highlight)emote <name|stop>(default) emotes (or hold B) | (highlight)update(default) install the newest version");
         msg("(highlight)friend add|remove|list <name>(default) | (highlight)wp add|del|list|clear [name]");
         msg("(highlight)bh list|nearest|clear|resume|goto|convert|folder|stats(default) | (highlight)prefix <p>");
         msg("Lists: (highlight)set base-finder high-value-blocks +diamond_block(default) adds, (highlight)-name(default) removes.");
+    }
+
+    private static void hidden(String[] a) {
+        var hb = dev.basehunter.modules.base.HiddenBases.INSTANCE;
+        if (hb == null || !hb.isActive()) { msg("Hidden Bases is off. Turn it on with (highlight).t hidden-bases(default)."); return; }
+        dev.basehunter.modules.base.HiddenScan.Group group = null;
+        var tier = dev.basehunter.modules.base.HiddenBases.Tier.Low;
+        for (int i = 1; i < a.length; i++) {
+            String s = a[i].toLowerCase();
+            switch (s) {
+                case "ender", "enderchest", "ec" -> group = dev.basehunter.modules.base.HiddenScan.Group.ENDER;
+                case "obsidian", "obby" -> group = dev.basehunter.modules.base.HiddenScan.Group.OBSIDIAN;
+                case "storage", "chests" -> group = dev.basehunter.modules.base.HiddenScan.Group.STORAGE;
+                case "utility" -> group = dev.basehunter.modules.base.HiddenScan.Group.UTILITY;
+                case "underground", "rooms", "tunnels" -> group = dev.basehunter.modules.base.HiddenScan.Group.UNDERGROUND;
+                case "low" -> tier = dev.basehunter.modules.base.HiddenBases.Tier.Low;
+                case "medium" -> tier = dev.basehunter.modules.base.HiddenBases.Tier.Medium;
+                case "high" -> tier = dev.basehunter.modules.base.HiddenBases.Tier.High;
+                case "veryhigh", "very" -> tier = dev.basehunter.modules.base.HiddenBases.Tier.VeryHigh;
+                default -> { msg("Unknown filter (highlight)%s(default).", s); return; }
+            }
+        }
+        final var g = group;
+        final var t = tier;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+        double px = mc.player.getX(), pz = mc.player.getZ();
+        var list = hb.locations().stream()
+            .filter(l -> l.tier().ordinal() >= t.ordinal())
+            .filter(l -> g == null || l.main() == g || l.items().stream().anyMatch(e -> e.kind.group == g))
+            .sorted(java.util.Comparator.comparingInt((dev.basehunter.modules.base.HiddenBases.Location l) -> -l.tier().ordinal())
+                .thenComparingDouble(l -> Math.hypot(l.x() - px, l.z() - pz)))
+            .limit(10).toList();
+        msg("%d suspect location(s) from %d loaded chunks scanned (unloaded terrain can't be scanned).", list.size(), hb.chunksScanned());
+        for (var l : list) {
+            msg("(highlight)%s(default) %s at %d %d %d (%dm) score %d", l.tier().label(), l.type(), l.x(), l.y(), l.z(),
+                (int) Math.hypot(l.x() - px, l.z() - pz), Math.round(l.score()));
+            msg("  §7%s", String.join("; ", l.evidence()));
+        }
     }
 }

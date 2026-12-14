@@ -219,6 +219,16 @@ public class BaseMapScreen extends Screen {
             g.text(font, names[i], lx + 18, y + 2, on[i] ? 0xFFF4F4F5 : 0xFF636368, false);
         }
 
+        // export buttons (above the legend)
+        String[] ex = {"Save PNG", "To Xaero"};
+        for (int i = 0; i < 2; i++) {
+            int bx1 = 8 + i * 47, by1 = ly - 18;
+            boolean hov = mx >= bx1 && mx < bx1 + 45 && my >= by1 && my < by1 + 14;
+            Theme.rrect(g, bx1, by1, bx1 + 45, by1 + 14, 4, Theme.alpha(hov ? 0xF0303034 : 0xE609090B, a));
+            Theme.rborder(g, bx1, by1, bx1 + 45, by1 + 14, 4, 0x26FFFFFF);
+            g.text(font, ex[i], bx1 + 23 - font.width(ex[i]) / 2, by1 + 3, 0xFFF4F4F5, false);
+        }
+
         // cursor coords + help (bottom right)
         String cur = (int) bx(mx) + ", " + (int) bz(my) + (follow ? "" : "  §8(F to follow)");
         String help = "Scroll zoom · drag pan · right click waypoint · middle click copy";
@@ -302,6 +312,24 @@ public class BaseMapScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         if (clickHotspots(e.x(), e.y(), e.button())) return true;
+        int ly0 = height - 8 - 8 * 12 - 6 - 18;
+        if (e.button() == 0 && e.y() >= ly0 && e.y() < ly0 + 14 && e.x() >= 8 && e.x() < 8 + 92) {
+            boolean png = e.x() < 8 + 47;
+            dev.basehunter.modules.misc.MenuSettings.click(1f);
+            try {
+                if (png) {
+                    java.nio.file.Path out = dev.basehunter.util.MapExport.png(4096);
+                    dev.basehunter.hud.Notifications.push("Base Map", "Saved " + out.getFileName(), dev.basehunter.hud.Notifications.Kind.GOOD);
+                    net.minecraft.util.Util.getPlatform().openPath(out.getParent());
+                } else {
+                    int n = dev.basehunter.util.MapExport.xaero();
+                    dev.basehunter.hud.Notifications.push("Xaero", n + " finds added, rejoin to see them", dev.basehunter.hud.Notifications.Kind.GOOD);
+                }
+            } catch (Exception ex) {
+                dev.basehunter.hud.Notifications.push("Export failed", String.valueOf(ex.getMessage()), dev.basehunter.hud.Notifications.Kind.BAD);
+            }
+            return true;
+        }
         int li = legendIndex(e.x(), e.y());
         if (li >= 0 && e.button() == 0) {
             switch (li) {

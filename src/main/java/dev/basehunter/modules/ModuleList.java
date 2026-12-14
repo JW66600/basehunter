@@ -24,6 +24,8 @@ public final class ModuleList {
         m.add(new PortalFinder());
         m.add(new ElytraGuard());
         m.add(new BaseMap());
+        m.add(new HiddenBases());
+        m.add(new CoordWatcher());
         // HUD
         m.add(new HudModule());
         m.add(new dev.basehunter.hud.elements.Watermark());
@@ -52,6 +54,8 @@ public final class ModuleList {
         m.add(new dev.basehunter.hud.elements.BlockInfo());
         m.add(new dev.basehunter.hud.elements.ChunkInfo());
         m.add(new dev.basehunter.hud.elements.StorageCounter());
+        m.add(new dev.basehunter.hud.elements.ElytraHud());
+        m.add(new dev.basehunter.hud.elements.KillStreakHud());
         // Render
         m.add(new ESP());
         m.add(new Tracers());
@@ -128,6 +132,7 @@ public final class ModuleList {
         m.add(new AutoTool());
         m.add(new FastPlace());
         m.add(new ChestStealer());
+        m.add(new InventorySort());
         m.add(new AutoReplenish());
         m.add(new AutoFish());
         m.add(new AutoMine());

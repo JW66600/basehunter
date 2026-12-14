@@ -31,7 +31,7 @@ public class EmoteTest implements FabricClientGameTest {
                 }
             });
             ctx.waitTicks(10);
-            for (String emote : System.getProperty("emotes", "Twerk,Floss,Disco,Wave,Dab,Cheer,Clap,HeadBang,Chicken,JumpingJacks,TPose,Zombie,Salute,Facepalm,Shrug,Swim").split(",")) {
+            for (String emote : System.getProperty("emotes", java.util.Arrays.stream(Emotes.Emote.values()).map(Enum::name).collect(java.util.stream.Collectors.joining(","))).split(",")) {
                 ctx.runOnClient(mc -> { for (int i = 0; i < 3; i++) EmoteSync.forceRemote(900001 + i, Emotes.Emote.valueOf(emote)); });
                 ctx.waitTicks(10);
                 for (int f = 0; f < 2; f++) { ctx.takeScreenshot("emote-" + emote + "-" + f); ctx.waitTicks(emote.equals("Twerk") ? 1 : 3); }

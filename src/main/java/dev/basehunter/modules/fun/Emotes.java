@@ -21,7 +21,11 @@ public class Emotes extends Module {
         Twerk("Twerk", "everyone sees it"), Wave("Wave", null), Dab("Dab", null), Floss("Floss", null),
         Disco("Disco", null), Cheer("Cheer", null), Clap("Clap", null), HeadBang("Head Bang", null),
         Chicken("Chicken", null), JumpingJacks("Jumping Jacks", null), TPose("T-Pose", null), Zombie("Zombie", null),
-        Salute("Salute", null), Facepalm("Facepalm", null), Shrug("Shrug", null), Swim("Air Swim", null);
+        Salute("Salute", null), Facepalm("Facepalm", null), Shrug("Shrug", null), Swim("Air Swim", null),
+        // page 2
+        Bow("Bow", null), Flex("Flex", null), Robot("Robot", null), Point("Point", null),
+        Laugh("Laugh", null), FistPump("Fist Pump", null), Kick("Kick Dance", null), Rain("Make It Rain", null);
+        public static final int PAGE = 16;
         public final String title, note;
         Emote(String t, String n) { title = t; note = n; }
     }
@@ -39,10 +43,15 @@ public class Emotes extends Module {
         .description("Let other Base Hunter players see your emotes (works on any server, normal players see nothing).").defaultValue(true).build());
     private final Setting<Boolean> showOthers = sg.add(new BoolSetting.Builder().name("show-others")
         .description("Animate other Base Hunter players when they emote.").defaultValue(true).build());
+    private final Setting<Boolean> sounds = sg.add(new BoolSetting.Builder().name("sounds")
+        .description("Emote sounds and dance beats. Only you hear them.").defaultValue(true).build());
+    private final Setting<Integer> comboSeconds = sg.add(new IntSetting.Builder().name("combo-seconds")
+        .description("How long each emote in a combo plays.").defaultValue(4).range(1, 30).build());
     private final Setting<Integer> twerkSpeed = sg.add(new IntSetting.Builder().name("twerk-speed")
         .description("Crouches per second while twerking.").defaultValue(5).range(1, 10).build());
 
     private Emote playing;
+    private final java.util.ArrayDeque<Emote> combo = new java.util.ArrayDeque<>();
     private int ticks;
     private CameraType oldCamera;
     private double startX, startZ;
@@ -55,14 +64,32 @@ public class Emotes extends Module {
     public static Emotes get() { return Modules.get().get(Emotes.class); }
     public Emote playing() { return playing; }
 
+    /** Plays emotes one after another, each for combo-seconds. */
+    public void playCombo(java.util.List<Emote> list) {
+        if (list.isEmpty() || mc.player == null) return;
+        combo.clear();
+        combo.addAll(list);
+        play(combo.poll());
+        comboRunning = true;
+    }
+
+    private boolean comboRunning;
+    public java.util.List<Emote> comboLeft() { return new java.util.ArrayList<>(combo); }
+
     public void play(Emote e) {
         if (mc.player == null) return;
-        if (playing != null) stop();
+        if (playing != null) stopAnim();
+        comboRunning = false;
+        startEmote(e);
+    }
+
+    private void startEmote(Emote e) {
         playing = e;
         ticks = 0;
         startX = mc.player.getX();
         startZ = mc.player.getZ();
         EmoteSync.send(e);
+        if (sounds.get()) EmoteSounds.start(e);
         if (thirdPerson.get() && oldCamera == null) {
             oldCamera = mc.options.getCameraType();
             // twerk is watched from behind, everything else from the front
@@ -71,6 +98,12 @@ public class Emotes extends Module {
     }
 
     public void stop() {
+        combo.clear();
+        comboRunning = false;
+        stopAnim();
+    }
+
+    private void stopAnim() {
         if (playing == Emote.Twerk) releaseSneak();
         playing = null;
         EmoteSync.sendStop();
@@ -98,7 +131,21 @@ public class Emotes extends Module {
         if (playing == null) return;
         ticks++;
         boolean moved = Math.abs(mc.player.getX() - startX) + Math.abs(mc.player.getZ() - startZ) > 0.6 || mc.options.keyJump.isDown();
-        if ((stopOnMove.get() && moved) || (duration.get() > 0 && ticks > duration.get() * 20) || mc.player.isDeadOrDying()) { stop(); return; }
+        if ((stopOnMove.get() && moved) || mc.player.isDeadOrDying()) { stop(); return; }
+        if (comboRunning && ticks > comboSeconds.get() * 20) {
+            Emote next = combo.poll();
+            if (next == null) { stop(); return; }
+            boolean wasTwerk = playing == Emote.Twerk;
+            if (wasTwerk) releaseSneak();
+            CameraType cam = oldCamera;
+            startEmote(next);
+            oldCamera = cam;
+            if (thirdPerson.get()) mc.options.setCameraType(next == Emote.Twerk ? CameraType.THIRD_PERSON_BACK : CameraType.THIRD_PERSON_FRONT);
+            comboRunning = true;
+            return;
+        }
+        if (!comboRunning && duration.get() > 0 && ticks > duration.get() * 20) { stop(); return; }
+        if (sounds.get()) EmoteSounds.tick(playing, ticks);
         if (playing == Emote.Twerk) {
             int period = Math.max(2, Math.round(20f / twerkSpeed.get()));
             mc.options.keyShift.setDown(ticks % period < period / 2);

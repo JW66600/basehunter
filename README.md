@@ -33,9 +33,19 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
   **Find hotspots** looks through your history for old-chunk islands inside new terrain, old-chunk trails and clusters of
   recent activity, ranks them, and lists them. Click one to jump there; right-click it to make a waypoint.
   Chunk Tracker also draws remembered new/old chunks from earlier sessions, fainter (`show-history`).
+  **Save PNG** writes an image of the whole map (chunks, your route, finds) to `basehunter/<server>/exports`.
+  **To Xaero** adds your finds to Xaero's Minimap as a "BaseHunter" waypoint set (they appear after you rejoin). Also `.export [png|xaero]`.
 - **Emotes**: hold **B** for the emote wheel, point at one and let go (tap B to stop). Twerk is real crouching, so
   everyone sees it. Other Base Hunter players see all your emotes on any server: the emote is sent through an unused
   bit of the skin-layer settings the server already shares, so normal players see nothing odd. Also `.emote <name>` / `.emote stop`.
+  24 emotes over two wheel pages (scroll, Tab or right-click to switch). Shift+click several to build a combo, then let go
+  to play them in a row (`combo-seconds` each), or `.emote combo wave dab floss`. Dances have a beat and some emotes have
+  sounds; only you hear them (`sounds`).
+- **Inventory sort**: press **R** in any inventory to sort it (chests, shulkers and your own inventory), **G** with a chest
+  open to quick-stack everything the chest already has. Uses normal clicks at `clicks-per-tick`.
+- **Waypoints** show as light beams with the name and distance on screen, and point from the screen edge when behind you.
+- **Elytra HUD**: durability, flight time left (counts Unbreaking), rockets, speed and height, with a warning before it breaks.
+- **Kill streak HUD**: streak, best streak and K/D, with "Double Kill", "Rampage"... callouts. Kill Effect has kill sounds.
 - **Updating**: when a new version is out, a popup offers to install it. Press **Update**, then restart Minecraft.
   You can also open it with `.update` or the update button in the menu.
 - Profiles: `.config save <name>`, `.config load <name>`, `.config list`.
@@ -85,3 +95,32 @@ Use this only on servers that allow hacked clients (anarchy servers). On normal 
 - **Chunk Tracker:** new/old chunks come from strict liquid flow plus palette order (works on every 1.18+ chunk, not only ones with water). Chunks with recent block removals are shaded purple.
 - **HUD:** lists the 3 nearest finds with a direction arrow and distance.
 - **Smooth scanning:** scans are spread across ticks (`scan-budget-ms`) so the game doesn't stutter.
+
+## Hidden Bases
+Base Finder looks for buildings. **Hidden Bases** looks for the bases that aren't buildings: one ender chest in a hole,
+an obsidian box with a shulker in it, a chest buried in stone, a dug-out room under a mountain.
+
+- **What it reads:** every block of every chunk your game has loaded. It can't see unloaded chunks or anything past your
+  render distance, and it never claims to.
+- **Evidence:** ender chests and placed shulker boxes (never natural), chests, trapped chests, barrels, hoppers, furnaces,
+  crafting tables, anvils, brewing stands, enchanting tables, beacons, respawn anchors and other utility blocks; obsidian
+  with no lava or water next to it (lava meeting water is skipped); containers walled in on every side or boxed in
+  obsidian; building blocks deep underground; anything on the nether roof; and dug spaces: box-shaped rooms (flat floor,
+  flat ceiling, straight walls), straight 1-2 wide tunnels and straight shafts. Natural caves don't have those shapes.
+- **Locations:** evidence within `group-distance` blocks becomes one location with real X Y Z coordinates. Each block type
+  counts less the more there is of it, so 200 obsidian isn't 200 times one.
+- **Suspicion:** every location gets a score and a tier: **low** (could easily be natural or someone passing through),
+  **medium** (a player was here), **high** (several independent signs) or **very high** (strong, varied evidence). A lone
+  ender chest is medium. A shulker boxed in obsidian 30 blocks down is very high. A lone crafting table or furnace is nothing.
+- **Natural look-alikes:** villages, dungeons, mineshafts, strongholds, trial chambers, ancient cities, ruined portals,
+  bastions, end cities, monuments, ruins and temples are recognised by their signature blocks, and the blocks they generate
+  with are discounted. Single chests in sand near sea level (buried treasure) and waterlogged chests (shipwrecks) are discounted.
+  Ender chests and shulkers are never discounted.
+- **Evidence shown, not hidden:** each report lists why: "1 ender chest (never generates naturally); container walled in on
+  every side; underground, about 28 blocks below the surface; medium: a player was definitely here; not necessarily a base".
+- **Saved:** reports go to the Base Map and to `basehunter/<server>/hidden-bases.csv` (time, tier, score, type, dimension,
+  X Y Z, evidence). Nearby locations update one entry instead of making duplicates (`merge-radius`).
+- **Filters:** turn ender chests, obsidian, storage, utility and underground evidence on or off in the module's Filters
+  group. `.hidden [ender|obsidian|storage|utility|underground] [low|medium|high|veryhigh]` lists the matching locations.
+- **Other base-hunting tools:** Coord Watcher logs coordinates leaked in chat, on signs and in book titles. Trail Follower's
+  **elytra autopilot** takes off, holds height over the terrain ahead and fires rockets so it can follow a trail by itself.

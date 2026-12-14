@@ -44,6 +44,19 @@ public class TrailFollower extends Module {
     private final Setting<Boolean> holdForward = sgControl.add(new BoolSetting.Builder()
         .name("hold-forward").defaultValue(true).build());
 
+    private final SettingGroup sgPilot = settings.createGroup("Elytra Autopilot");
+    private final Setting<Boolean> autopilot = sgPilot.add(new BoolSetting.Builder().name("elytra-autopilot")
+        .description("Flies for you: takes off, holds height over the terrain ahead and fires rockets when slow. Go AFK and it follows the trail.").defaultValue(false).build());
+    private final Setting<Integer> clearance = sgPilot.add(new IntSetting.Builder().name("height-above-ground")
+        .description("How high above the highest ground ahead to fly.").defaultValue(40).range(10, 200).visible(autopilot::get).build());
+    private final Setting<Double> rocketSpeed = sgPilot.add(new DoubleSetting.Builder().name("rocket-below-speed")
+        .description("Fire a rocket when slower than this (blocks/second).").defaultValue(22).range(5, 40).visible(autopilot::get).build());
+    private final Setting<Integer> rocketDelay = sgPilot.add(new IntSetting.Builder().name("rocket-delay").description("Minimum ticks between rockets.").defaultValue(40).range(10, 200).visible(autopilot::get).build());
+    private final Setting<Boolean> takeoff = sgPilot.add(new BoolSetting.Builder().name("auto-takeoff").defaultValue(true).visible(autopilot::get).build());
+
+    private int rocketTimer, takeoffTicks;
+    private float pilotPitch;
+
     private final Setting<SettingColor> color = sgControl.add(new ColorSetting.Builder()
         .name("target-color").defaultValue(new SettingColor(0, 200, 255, 255)).build());
 
@@ -63,7 +76,7 @@ public class TrailFollower extends Module {
             tracker.toggle();
             info("Turned on Chunk Tracker (needed for trail data).");
         }
-        if (mc.player != null) targetYaw = mc.player.getYRot();
+        if (mc.player != null) { targetYaw = mc.player.getYRot(); pilotPitch = mc.player.getXRot(); }
         ticksLost = 0;
         hasTarget = false;
     }
@@ -97,6 +110,59 @@ public class TrailFollower extends Module {
         float diff = (float) Mth.clamp(Mth.wrapDegrees(targetYaw - current), -turnSpeed.get(), turnSpeed.get());
         mc.player.setYRot(current + diff);
         if (holdForward.get()) mc.options.keyUp.setDown(true);
+        if (autopilot.get()) pilot();
+    }
+
+    /** Elytra autopilot: takeoff, terrain-following pitch and rockets. */
+    private void pilot() {
+        var p = mc.player;
+        if (!p.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).is(net.minecraft.world.item.Items.ELYTRA)) return;
+        if (rocketTimer > 0) rocketTimer--;
+        if (!p.isFallFlying()) {
+            if (!takeoff.get() || p.isInWater()) return;
+            if (p.onGround()) { p.jumpFromGround(); takeoffTicks = 0; return; }
+            if (++takeoffTicks >= 3 && p.getDeltaMovement().y < 0) {
+                mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket(p,
+                    net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+                p.setXRot(-35);
+                rocket();
+            }
+            return;
+        }
+        int target = groundAhead() + clearance.get();
+        double y = p.getY();
+        float want = y < target - 6 ? -28f : y > target + 15 ? 12f : (float) Mth.clamp((y - target) * 0.6, -10, 6);
+        pilotPitch += Mth.clamp(want - pilotPitch, -2f, 2f);
+        p.setXRot(pilotPitch);
+        double speed = p.getDeltaMovement().length() * 20;
+        if (speed < rocketSpeed.get() || y < target - 20) rocket();
+    }
+
+    /** Highest ground under the path ahead (loaded chunks only). */
+    private int groundAhead() {
+        var p = mc.player;
+        double yaw = Math.toRadians(p.getYRot());
+        double dx = -Math.sin(yaw), dz = Math.cos(yaw);
+        int best = mc.level.getMinY();
+        for (int d = 0; d <= 96; d += 8) for (int side = -8; side <= 8; side += 8) {
+            int x = Mth.floor(p.getX() + dx * d - dz * side), z = Mth.floor(p.getZ() + dz * d + dx * side);
+            if (!mc.level.hasChunk(x >> 4, z >> 4)) continue;
+            best = Math.max(best, mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, x, z));
+        }
+        return best == mc.level.getMinY() ? (int) p.getY() - clearance.get() : best;
+    }
+
+    private void rocket() {
+        if (rocketTimer > 0) return;
+        dev.basehunter.util.InvUtils.FindItemResult r = dev.basehunter.util.InvUtils.findInHotbar(net.minecraft.world.item.Items.FIREWORK_ROCKET);
+        if (!r.found()) return;
+        if (r.isOffhand()) mc.gameMode.useItem(mc.player, net.minecraft.world.InteractionHand.OFF_HAND);
+        else {
+            dev.basehunter.util.InvUtils.swap(r.slot(), true);
+            mc.gameMode.useItem(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND);
+            dev.basehunter.util.InvUtils.swapBack();
+        }
+        rocketTimer = rocketDelay.get();
     }
 
     /** Picks the best trail chunk ahead. Returns false if there isn't one. */

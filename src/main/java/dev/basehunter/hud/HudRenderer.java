@@ -23,6 +23,7 @@ public final class HudRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) return;
         dev.basehunter.modules.render.Nametags.renderAll(g, delta);
+        dev.basehunter.modules.render.WaypointsModule.renderLabels(g);
         dev.basehunter.modules.render.KillEffect.renderHud(g, delta);
         dev.basehunter.modules.combat.HitEffects.renderHud(g);
         if (!dev.basehunter.modules.render.KillEffect.hideVanillaHud()) dev.basehunter.modules.render.Crosshair.renderHud(g);

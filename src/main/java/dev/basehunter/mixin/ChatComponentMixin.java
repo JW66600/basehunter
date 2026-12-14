@@ -16,7 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ChatComponentMixin {
     @Inject(method = "addMessage", at = @At("HEAD"), cancellable = true)
     private void basehunter$antiSpam(Component msg, MessageSignature sig, GuiMessageSource source, GuiMessageTag tag, CallbackInfo ci) {
-        if (BetterChat.on() && BetterChat.INSTANCE.spam(msg)) ci.cancel();
+        if (BetterChat.on() && BetterChat.INSTANCE.spam(msg)) { ci.cancel(); return; }
+        dev.basehunter.modules.base.CoordWatcher.onChat(msg);
     }
 
     @ModifyVariable(method = "addMessage", at = @At("HEAD"), argsOnly = true, ordinal = 0)

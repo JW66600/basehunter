@@ -51,6 +51,9 @@ public class KillEffect extends Module {
     private final Setting<Style> style = sgGeneral.add(new EnumSetting.Builder<Style>().name("style")
         .description("DragToHell: the full cinematic. The others are quick particle effects at the body. Random picks one each kill.").defaultValue(Style.DragToHell).build());
     private final Setting<Trigger> trigger = sgGeneral.add(new EnumSetting.Builder<Trigger>().name("trigger").description("MyKills: players you hit or crystalled in the last few seconds. AnyPlayer: every player death near you.").defaultValue(Trigger.MyKills).build());
+    public enum KillSound { None, Orb, Bell, Thunder, Anvil, Pling, Wither, Dragon, Totem, Goat }
+    private final Setting<KillSound> killSound = sgGeneral.add(new EnumSetting.Builder<KillSound>().name("kill-sound")
+        .description("Extra sound when you get a kill (only you hear it).").defaultValue(KillSound.Orb).build());
     private final Setting<Integer> creditSeconds = sgGeneral.add(new IntSetting.Builder().name("kill-credit-seconds").description("How long after your last hit a death still counts as yours.").defaultValue(8).range(1, 30).build());
     private final Setting<Boolean> hideBody = sgGeneral.add(new BoolSetting.Builder().name("hide-real-body").description("Hide their normal death animation so only the drag shows.").defaultValue(true).build());
     private final Setting<Boolean> chat = sgGeneral.add(new BoolSetting.Builder().name("chat-message").defaultValue(false).build());
@@ -130,6 +133,23 @@ public class KillEffect extends Module {
         if (chat.get()) info("(highlight)%s(default) was dragged to hell.", victim.getName().getString());
         if (hideBody.get()) victim.setInvisible(true);
         play(victim.position(), victim);
+        playKillSound();
+    }
+
+    private void playKillSound() {
+        net.minecraft.sounds.SoundEvent s = switch (killSound.get()) {
+            case None -> null;
+            case Orb -> net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP;
+            case Bell -> net.minecraft.sounds.SoundEvents.BELL_BLOCK;
+            case Thunder -> net.minecraft.sounds.SoundEvents.LIGHTNING_BOLT_THUNDER;
+            case Anvil -> net.minecraft.sounds.SoundEvents.ANVIL_LAND;
+            case Pling -> net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value();
+            case Wither -> net.minecraft.sounds.SoundEvents.WITHER_SPAWN;
+            case Dragon -> net.minecraft.sounds.SoundEvents.ENDER_DRAGON_GROWL;
+            case Totem -> net.minecraft.sounds.SoundEvents.TOTEM_USE;
+            case Goat -> net.minecraft.sounds.SoundEvents.GOAT_SCREAMING_AMBIENT;
+        };
+        if (s != null) mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(s, 1f, 0.8f));
     }
 
     /** Plays the effect on a stand-in 4 blocks in front of you. Used by the .killfx command. */

@@ -53,6 +53,7 @@ public class BaseHunter implements ClientModInitializer {
         dev.basehunter.util.Updater.resumePending();
         dev.basehunter.modules.misc.MenuSettings.syncKey();
         dev.basehunter.hud.ServerStats.init();
+        dev.basehunter.util.KillTracker.init();
 
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             if (client.player != null && client.level != null) EVENT_BUS.post(TickEvent.Pre.INSTANCE);
@@ -71,6 +72,7 @@ public class BaseHunter implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             EVENT_BUS.post(GameLeftEvent.INSTANCE);
+            dev.basehunter.util.MapExport.onLeave();
             // Inactive modules still get to clear their per-server state.
             for (Module m : Modules.get().getAll()) if (!m.isActive()) EVENT_BUS.postTo(m, GameLeftEvent.INSTANCE);
         });

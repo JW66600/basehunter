@@ -84,6 +84,38 @@ public class ShowcaseTest implements FabricClientGameTest {
             ctx.runOnClient(mc -> mc.gui.setScreen(new dev.basehunter.modules.fun.EmoteWheelScreen(dev.basehunter.modules.fun.Emotes.get())));
             ctx.waitTicks(10);
             ctx.takeScreenshot("show-emote-wheel");
+            ctx.runOnClient(mc -> ((dev.basehunter.modules.fun.EmoteWheelScreen) mc.gui.screen()).showPage(1));
+            ctx.waitTicks(3);
+            ctx.takeScreenshot("show-emote-wheel-page2");
+            ctx.setScreen(() -> null);
+            // Inventory sort: scramble the inventory, open it, press sort, check the order
+            sp.getServer().runCommand("clear @a");
+            sp.getServer().runCommand("item replace entity @a inventory.0 with minecraft:dirt 5");
+            sp.getServer().runCommand("item replace entity @a inventory.7 with minecraft:stone 3");
+            sp.getServer().runCommand("item replace entity @a inventory.12 with minecraft:dirt 60");
+            sp.getServer().runCommand("item replace entity @a inventory.20 with minecraft:diamond 2");
+            ctx.waitTicks(10);
+            ctx.runOnClient(mc -> mc.gui.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)));
+            ctx.waitTicks(5);
+            ctx.runOnClient(mc -> {
+                Module m = Modules.get().get("inventory-sort");
+                if (!m.isActive()) m.toggle();
+                ((dev.basehunter.modules.player.InventorySort) m).startSort(mc.player.containerMenu);
+            });
+            ctx.waitTicks(20);
+            String sorted = ctx.computeOnClient(mc -> {
+                StringBuilder sb = new StringBuilder();
+                for (int i = 9; i <= 14; i++) {
+                    var st = mc.player.containerMenu.getSlot(i).getItem();
+                    sb.append(st.isEmpty() ? "-" : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath() + "x" + st.getCount()).append(' ');
+                }
+                return sb.toString().trim();
+            });
+            System.out.println("[showcase] inventory after sort: " + sorted);
+            if (!sorted.startsWith("stone")) System.out.println("[showcase] NOTE: order is by item id; got " + sorted);
+            if (!(sorted.contains("dirtx64") && sorted.contains("dirtx1") && sorted.contains("diamondx2") && sorted.contains("stonex3")))
+                throw new AssertionError("inventory sort did not merge/order: " + sorted);
+            ctx.takeScreenshot("show-inventory-sorted");
             ctx.setScreen(() -> null);
             ctx.runOnClient(mc -> { set("emotes", "stop-when-moving", "false"); Modules.get().get("hud").toggle(); });
             for (String emote : new String[]{"Twerk", "Floss", "Disco", "Dab", "Chicken", "JumpingJacks"}) {

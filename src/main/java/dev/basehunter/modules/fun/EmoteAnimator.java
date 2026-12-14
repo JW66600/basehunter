@@ -180,6 +180,74 @@ final class EmoteAnimator {
                 p.lax = -0.55f; p.laz = -0.55f - 0.25f * u; p.lay = 0.2f;
                 p.headZ = 0.12f * u; p.headX = -0.05f;
             }
+            case Bow -> {
+                // bow down from the hips, hold, come back up
+                float u = smooth(Math.min(1f, Math.max(0f, 1.6f * wave(t * 0.12f - 1.57f) - 0.3f)));
+                p.bx = 0.9f * u;
+                p.headX = 0.75f * u;
+                p.rax = 0.15f * u; p.lax = 0.15f * u;
+                p.hz = -1.2f * u;               // hips go back a little to balance
+            }
+            case Flex -> {
+                float u = smooth(wave(t * 0.3f));
+                p.raz = 1.35f + 0.2f * u; p.rax = -0.35f - 0.25f * u;
+                p.laz = -1.35f - 0.2f * u; p.lax = -0.35f - 0.25f * u;
+                p.bx = -0.06f; p.by = 0.12f * sin(t * 0.15f);
+                p.headY = 0.25f * sin(t * 0.15f); p.headX = -0.15f;
+                p.hx = 0.4f * sin(t * 0.15f);
+            }
+            case Robot -> {
+                // snap between stiff poses every 6 ticks
+                int step = (int) (t / 6f) % 4;
+                switch (step) {
+                    case 0 -> { p.rax = -1.57f; p.lax = 0f; p.headY = 0.5f; }
+                    case 1 -> { p.rax = -1.57f; p.lax = -1.57f; p.headY = 0f; p.by = 0.2f; }
+                    case 2 -> { p.rax = 0f; p.lax = -1.57f; p.headY = -0.5f; p.by = -0.2f; }
+                    default -> { p.rax = -0.8f; p.raz = 0.6f; p.lax = -0.8f; p.laz = -0.6f; p.headX = 0.3f; }
+                }
+                p.lift = step % 2 == 0 ? 0 : -0.6f;
+            }
+            case Point -> {
+                p.rax = -1.55f; p.ray = -0.08f;
+                p.lax = 0.1f; p.laz = -0.12f;
+                p.headX = -0.05f;
+                p.bx = -0.04f + 0.03f * sin(t * 0.5f);
+                p.lift = -0.2f + 0.2f * sin(t * 0.5f);
+            }
+            case Laugh -> {
+                float s = sin(t * 1.5f);
+                p.bx = -0.18f + 0.07f * s;     // leaning back, shaking
+                p.headX = -0.45f + 0.1f * s;
+                p.headZ = 0.06f * sin(t * 0.7f);
+                p.rax = -0.55f; p.raz = -0.35f; // holding the belly
+                p.lax = -0.55f; p.laz = 0.35f;
+                p.hz = 0.3f * s;
+            }
+            case FistPump -> {
+                float a = Math.abs(sin(t * 0.45f));
+                p.rax = -2.75f + 0.55f * a; p.raz = -0.15f;
+                p.lax = 0.15f; p.laz = -0.5f;    // hand on the hip
+                p.headX = -0.25f;
+                p.lift = 1.2f * a;
+                p.bx = -0.05f;
+            }
+            case Kick -> {
+                float a = t * 0.55f, s = sin(a);
+                p.rlx = -1.1f * Math.max(0f, s);
+                p.llx = -1.1f * Math.max(0f, -s);
+                p.plant = false;
+                p.rax = 0.9f * s - 0.2f; p.lax = -0.9f * s - 0.2f;
+                p.raz = 0.2f; p.laz = -0.2f;
+                p.lift = 0.8f * Math.abs(s);
+                p.bx = -0.08f;
+            }
+            case Rain -> {
+                float f = sin(t * 1.1f);
+                p.rax = -1.25f + 0.45f * f; p.ray = -0.35f; p.raz = 0.15f; // flicking bills off the stack
+                p.lax = -1.0f; p.lay = 0.35f;                                // holding the stack
+                p.headX = 0.15f; p.headY = 0.1f;
+                p.by = 0.05f * f;
+            }
             case Swim -> {
                 float a = t * 0.4f;
                 p.bx = 0.25f;
