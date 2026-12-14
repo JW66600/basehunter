@@ -80,6 +80,61 @@ public class ShowcaseTest implements FabricClientGameTest {
             ctx.setScreen(() -> null);
             ctx.waitTicks(5);
             ctx.takeScreenshot("show-crosshair");
+            // Emote wheel + emotes
+            ctx.runOnClient(mc -> mc.gui.setScreen(new dev.basehunter.modules.fun.EmoteWheelScreen(dev.basehunter.modules.fun.Emotes.get())));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("show-emote-wheel");
+            ctx.setScreen(() -> null);
+            for (String emote : new String[]{"Twerk", "Dab", "Floss", "Wave"}) {
+                ctx.runOnClient(mc -> dev.basehunter.modules.fun.Emotes.get().play(dev.basehunter.modules.fun.Emotes.Emote.valueOf(emote)));
+                ctx.waitTicks(emote.equals("Twerk") ? 7 : 12);
+                ctx.takeScreenshot("show-emote-" + emote);
+            }
+            ctx.runOnClient(mc -> {
+                if (!mc.player.isShiftKeyDown() && dev.basehunter.modules.fun.Emotes.get().playing() == null) throw new AssertionError("emote stopped early");
+                dev.basehunter.modules.fun.Emotes.get().stop();
+            });
+            ctx.waitTicks(3);
+            ctx.runOnClient(mc -> { if (mc.options.keyShift.isDown()) throw new AssertionError("sneak stuck after twerk"); });
+            // Emote sharing: the client flashes the signal bit, the server relays it, and we decode our own echo.
+            ctx.runOnClient(mc -> { dev.basehunter.modules.fun.EmoteSync.includeSelf = true; set("emotes", "stop-when-moving", "false"); });
+            ctx.waitTicks(10);
+            for (String emote : new String[]{"Twerk", "Floss", "Swim"}) {
+                ctx.runOnClient(mc -> dev.basehunter.modules.fun.Emotes.get().play(dev.basehunter.modules.fun.Emotes.Emote.valueOf(emote)));
+                ctx.waitTicks(80);
+                ctx.runOnClient(mc -> {
+                    var got = dev.basehunter.modules.fun.EmoteSync.remote(mc.player.getId());
+                    System.out.println("[showcase] shared " + emote + " -> " + got);
+                    if (got == null || !got.name().equals(emote)) throw new AssertionError("shared emote " + emote + " decoded as " + got);
+                });
+                if (emote.equals("Floss")) ctx.takeScreenshot("show-emote-shared");
+                ctx.runOnClient(mc -> dev.basehunter.modules.fun.Emotes.get().stop());
+                ctx.waitTicks(20);
+                ctx.runOnClient(mc -> {
+                    if (dev.basehunter.modules.fun.EmoteSync.remote(mc.player.getId()) != null) throw new AssertionError("shared emote didn't stop");
+                    if (mc.player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE) != mc.options.isModelPartEnabled(net.minecraft.world.entity.player.PlayerModelPart.CAPE)) throw new AssertionError("skin layers changed");
+                });
+            }
+            ctx.runOnClient(mc -> dev.basehunter.modules.fun.EmoteSync.includeSelf = false);
+            // Updater: real download from GitHub into a fake mods folder; the swap runs when this test game exits.
+            dev.basehunter.util.UpdateChecker.checkAsync();
+            ctx.waitTicks(100);
+            ctx.runOnClient(mc -> {
+                try {
+                    java.nio.file.Path dir = net.fabricmc.loader.api.FabricLoader.getInstance().getGameDir().resolve("updtest");
+                    java.nio.file.Files.createDirectories(dir);
+                    java.nio.file.Path fake = dir.resolve("basehunter-0.0.1.jar");
+                    java.nio.file.Files.writeString(fake, "old");
+                    if (dev.basehunter.util.UpdateChecker.jarUrl() == null) throw new AssertionError("no jar url from GitHub");
+                    dev.basehunter.util.Updater.testInstall(fake);
+                    System.out.println("[showcase] updater stage " + dev.basehunter.util.Updater.stage() + " " + dev.basehunter.util.Updater.error());
+                    if (dev.basehunter.util.Updater.stage() != dev.basehunter.util.Updater.Stage.Ready) throw new AssertionError("update failed: " + dev.basehunter.util.Updater.error());
+                } catch (java.io.IOException e) { throw new RuntimeException(e); }
+                mc.gui.setScreen(new dev.basehunter.gui.UpdateScreen(null));
+            });
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("show-update-ready");
+            ctx.setScreen(() -> null);
             ctx.runOnClient(mc -> on("kill-effect"));
             for (String style : new String[]{"BlackHole", "Firework", "Tornado", "Meteor", "Shatter"}) {
                 ctx.runOnClient(mc -> { set("kill-effect", "style", style); KillEffect.INSTANCE.preview(); });

@@ -147,6 +147,7 @@ public final class ModuleList {
         m.add(new BetterChat());
         m.add(new QuickActions());
         m.add(new MenuSettings());
+        m.add(new dev.basehunter.modules.fun.Emotes());
         // World
         m.add(new dev.basehunter.modules.world.LightOverlay());
         m.add(new dev.basehunter.modules.world.ChunkBorders());

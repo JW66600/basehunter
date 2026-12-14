@@ -52,6 +52,15 @@ public final class Commands {
             case "gui" -> mc.execute(() -> mc.gui.setScreen(new ClickGui()));
             case "hud" -> mc.execute(() -> mc.gui.setScreen(new dev.basehunter.hud.HudEditorScreen(null)));
             case "map" -> mc.execute(() -> mc.gui.setScreen(new dev.basehunter.gui.BaseMapScreen()));
+            case "update" -> { dev.basehunter.util.UpdateChecker.checkAsync(); mc.execute(() -> mc.gui.setScreen(new dev.basehunter.gui.UpdateScreen(null))); }
+            case "emote", "e" -> {
+                var em = dev.basehunter.modules.fun.Emotes.get();
+                if (a.length < 2) { msg("Emotes: (highlight)%s(default). Use .emote <name> or .emote stop, or hold B.", java.util.Arrays.stream(dev.basehunter.modules.fun.Emotes.Emote.values()).map(x -> x.name().toLowerCase()).collect(Collectors.joining(", "))); return; }
+                if (a[1].equalsIgnoreCase("stop")) { em.stop(); return; }
+                for (var x : dev.basehunter.modules.fun.Emotes.Emote.values())
+                    if (x.name().equalsIgnoreCase(a[1]) || x.title.replace(" ", "").equalsIgnoreCase(a[1])) { mc.execute(() -> em.play(x)); return; }
+                err("Unknown emote");
+            }
             case "config", "profile" -> {
                 if (a.length < 2 || a[1].equalsIgnoreCase("list")) { msg("Profiles: (highlight)%s", String.join(", ", Config.listProfiles())); return; }
                 if (a.length < 3) { err("Usage: config save|load <name> | config list"); return; }
@@ -242,6 +251,7 @@ public final class Commands {
         msg("(highlight)panic(default) all modules off | (highlight)panic restore(default) turn them back on | (highlight)killfx(default) preview the kill effect | (highlight)coords(default) copy your coords");
         msg("(highlight)set <module> [setting] [value](default) | (highlight)reset <module> [all](default) | (highlight)modules(default) | (highlight)gui(default) | (highlight)hud(default) HUD editor");
         msg("(highlight)map(default) Base Map | (highlight)clearmap(default) wipe its history | (highlight)config save|load|list <name>(default) profiles");
+        msg("(highlight)emote <name|stop>(default) emotes (or hold B) | (highlight)update(default) install the newest version");
         msg("(highlight)friend add|remove|list <name>(default) | (highlight)wp add|del|list|clear [name]");
         msg("(highlight)bh list|nearest|clear|resume|goto|convert|folder|stats(default) | (highlight)prefix <p>");
         msg("Lists: (highlight)set base-finder high-value-blocks +diamond_block(default) adds, (highlight)-name(default) removes.");

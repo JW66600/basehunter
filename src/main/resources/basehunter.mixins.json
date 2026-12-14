@@ -26,7 +26,9 @@
     "LocalPlayerMixin",
     "TimerMixin",
     "ChatComponentMixin",
-    "MouseHandlerMixin"
+    "MouseHandlerMixin",
+    "AvatarAccessor",
+    "OptionsMixin"
   ],
   "injectors": {
     "defaultRequire": 1

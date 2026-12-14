@@ -33,6 +33,11 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
   **Find hotspots** looks through your history for old-chunk islands inside new terrain, old-chunk trails and clusters of
   recent activity, ranks them, and lists them. Click one to jump there; right-click it to make a waypoint.
   Chunk Tracker also draws remembered new/old chunks from earlier sessions, fainter (`show-history`).
+- **Emotes**: hold **B** for the emote wheel, point at one and let go (tap B to stop). Twerk is real crouching, so
+  everyone sees it. Other Base Hunter players see all your emotes on any server: the emote is sent through an unused
+  bit of the skin-layer settings the server already shares, so normal players see nothing odd. Also `.emote <name>` / `.emote stop`.
+- **Updating**: when a new version is out, a popup offers to install it. Press **Update**, then restart Minecraft.
+  You can also open it with `.update` or the update button in the menu.
 - Profiles: `.config save <name>`, `.config load <name>`, `.config list`.
 - Chat commands use the `.` prefix: `.help`, `.t <module>`, `.bind <module> <key|rmb|mmb|mouse4>`, `.unbind <module|all>`, `.hold <module>`, `.reset <module> [all]`, `.panic` / `.panic restore`, `.killfx`, `.coords`, `.set <module> <setting> <value>`,
   `.friend add <name>`, `.wp add <name>`, `.bh list|nearest|goto|resume|convert|stats|folder`.
@@ -47,7 +52,7 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
 | Movement | Elytra Fly, Flight, Speed, Boat Fly, No Fall, Velocity, Step, Spider, Jesus, High Jump, Air Jump, Glide, Blink, Auto Walk, Safe Walk, Parkour, Fast Ladder, Sneak, Auto Sprint, Inventory Move, No Slow, Anti Void, Timer, Long Jump |
 | Combat | Hit Effects (particles, sound, hit marker, damage numbers), Hitboxes (reach colouring, look vectors, reach ring), Auto Crystal (speed presets, hold-right-click mode, crystal lock), Auto Trap, Bow Aimbot, Kill Aura, Trigger Bot, Aim Assist, Criticals, Auto Totem (LiquidBounce-style offhand manager), Auto Armor, Auto Weapon, Surround, Hole Filler, Self Trap |
 | Player | Armor Alert, Auto Mend, Auto Eat, Auto Log, Auto Respawn, Anti AFK, Auto Tool, Fast Place, Chest Stealer, Auto Replenish, Auto Fish, Auto Mine, Scaffold, No Break Delay, Speed Mine, Anti Hunger, Nuker, XCarry, Fake Player |
-| Misc | Menu (look of this menu), Quick Actions (keybinds for pearl, XP, offhand totem/gapple, drop stack, waypoint, copy coords, perspective), Panic, Server Guard, Auto Reconnect, Spammer, Middle-Click Friend, Better Chat (timestamps, anti-spam) |
+| Misc | Emotes (twerk, wave, dab, floss, disco, cheer, clap, head bang, chicken, jumping jacks, T-pose, zombie, salute, facepalm, shrug, air swim), Menu (look of this menu), Quick Actions (keybinds for pearl, XP, offhand totem/gapple, drop stack, waypoint, copy coords, perspective), Panic, Server Guard, Auto Reconnect, Spammer, Middle-Click Friend, Better Chat (timestamps, anti-spam) |
 
 Finds are logged to `.minecraft/basehunter/<server>/`. Settings are saved in `config/basehunter.json`.
 

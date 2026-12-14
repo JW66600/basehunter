@@ -50,6 +50,7 @@ public class BaseHunter implements ClientModInitializer {
 
         ModuleList.registerAll();
         Config.load();
+        dev.basehunter.util.Updater.resumePending();
         dev.basehunter.modules.misc.MenuSettings.syncKey();
         dev.basehunter.hud.ServerStats.init();
 

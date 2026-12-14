@@ -21,7 +21,8 @@ public final class UpdateChecker {
 
     private enum State { Idle, Checking, UpToDate, Available, Failed }
     private static volatile State state = State.Idle;
-    private static volatile String latest, downloadUrl = RELEASES;
+    private static volatile String latest, downloadUrl = RELEASES, jarUrl, jarDigest, notes = "";
+    private static volatile long jarSize;
     private static volatile boolean announced;
 
     public static String currentVersion() {
@@ -33,6 +34,7 @@ public final class UpdateChecker {
 
     /** Short label for the menu's top bar, or null when there is nothing to show. */
     public static String statusShort() {
+        if (Updater.stage() == Updater.Stage.Ready) return "↻ Restart to update";
         return switch (state) {
             case Available -> "↑ Update v" + latest;
             case UpToDate -> "✓ Up to date";
@@ -57,12 +59,22 @@ public final class UpdateChecker {
                 String tag = o.get("tag_name").getAsString().replaceFirst("^[vV]", "");
                 latest = tag;
                 if (o.has("html_url")) downloadUrl = o.get("html_url").getAsString();
+                if (o.has("body") && !o.get("body").isJsonNull()) notes = o.get("body").getAsString();
+                if (o.has("assets")) for (var el : o.getAsJsonArray("assets")) {
+                    JsonObject a = el.getAsJsonObject();
+                    String name = a.get("name").getAsString();
+                    if (!name.endsWith(".jar") || name.contains("sources")) continue;
+                    jarUrl = a.get("browser_download_url").getAsString();
+                    jarSize = a.has("size") ? a.get("size").getAsLong() : 0;
+                    jarDigest = a.has("digest") && !a.get("digest").isJsonNull() ? a.get("digest").getAsString() : null;
+                    break;
+                }
                 state = newer(tag, currentVersion()) ? State.Available : State.UpToDate;
                 if (state == State.Available && !announced) {
                     announced = true;
                     Minecraft.getInstance().execute(() -> {
                         if (Minecraft.getInstance().player != null)
-                            ChatUtils.info("Base Hunter (highlight)v%s(default) is out (you have v%s). Open the menu and click the update button.", tag, currentVersion());
+                            ChatUtils.info("Base Hunter (highlight)v%s(default) is out (you have v%s). Open the menu or type (highlight).update(default) to install it.", tag, currentVersion());
                     });
                 }
             } catch (Exception e) {
@@ -70,6 +82,12 @@ public final class UpdateChecker {
             }
         });
     }
+
+    public static String latest() { return latest; }
+    public static String jarUrl() { return jarUrl; }
+    public static String jarDigest() { return jarDigest; }
+    public static long jarSize() { return jarSize; }
+    public static String notes() { return notes; }
 
     public static void openDownloadPage() {
         Util.getPlatform().openUri(downloadUrl);

@@ -104,6 +104,18 @@ public class ClickGui extends Screen {
         UpdateChecker.checkAsync();
     }
 
+    private static boolean updatePopupShown;
+
+    @Override
+    public void tick() {
+        super.tick();
+        // Show the update popup by itself once per session, the first time the menu is open with an update out.
+        if (!updatePopupShown && UpdateChecker.updateAvailable() && dev.basehunter.util.Updater.stage() == dev.basehunter.util.Updater.Stage.Idle) {
+            updatePopupShown = true;
+            minecraft.gui.setScreen(new UpdateScreen(this));
+        }
+    }
+
     private void layout() {
         ww = customW > 0 ? customW : Math.max(360, Math.min(600, width - 60));
         wh = customH > 0 ? customH : Math.max(210, Math.min(330, height - 50));
@@ -276,10 +288,10 @@ public class ClickGui extends Screen {
         if (upd != null && hudBtnX - font.width(upd) - 16 > logoEnd + 4) {
             int uw = font.width(upd) + 10, ux = hudBtnX - uw - 6;
             boolean h = hover(mx, my, ux, sy, uw, 14);
-            boolean avail = UpdateChecker.updateAvailable();
+            boolean avail = UpdateChecker.updateAvailable() || dev.basehunter.util.Updater.stage() == dev.basehunter.util.Updater.Stage.Ready;
             Theme.round(g, ux, sy, ux + uw, sy + 14, avail ? (h ? 0xFFFFFFFF : 0xE6F2F2F2) : 0x30FFFFFF);
             g.text(font, upd, ux + 5, sy + 3, avail ? 0xFF0A0A0C : Theme.TEXT_DIM, false);
-            if (h) tooltip = avail ? "Click to open the download page" : "Base Hunter checks GitHub for new versions when you open this menu";
+            if (h) tooltip = avail ? "Click to update" : "Base Hunter checks GitHub for new versions when you open this menu";
         }
     }
 
@@ -853,9 +865,9 @@ public class ClickGui extends Screen {
                 return true;
             }
             String upd = UpdateChecker.statusShort();
-            if (upd != null && UpdateChecker.updateAvailable()) {
+            if (upd != null && (UpdateChecker.updateAvailable() || dev.basehunter.util.Updater.stage() == dev.basehunter.util.Updater.Stage.Ready)) {
                 int uw = font.width(upd) + 10, ux = hudBtnX - uw - 6;
-                if (hover(mx, my, ux, wy + 6, uw, 14)) { UpdateChecker.openDownloadPage(); return true; }
+                if (hover(mx, my, ux, wy + 6, uw, 14)) { minecraft.gui.setScreen(new UpdateScreen(this)); return true; }
             }
             if (hover(mx, my, sx, wy + 6, sw, 14)) { if (b == 1) search = ""; return true; }
             if (b == 0) { draggingWin = true; dragDx = mx - winDX; dragDy = my - winDY; }
