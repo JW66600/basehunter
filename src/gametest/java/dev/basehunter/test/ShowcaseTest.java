@@ -29,7 +29,7 @@ public class ShowcaseTest implements FabricClientGameTest {
             sp.getConnection().waitForChunksRender();
             ctx.runOnClient(mc -> {
                 for (Module m : Modules.get().getAll()) if (m instanceof HudElement && !m.isActive() && !m.name.equals("inventory-hud") && !m.name.equals("keystrokes")) m.toggle();
-                for (String n : new String[]{"hud", "hit-effects", "hitboxes", "chunk-borders", "light-overlay", "auto-sprint"}) on(n);
+                for (String n : new String[]{"hud", "shulker-preview", "emotes", "menu", "base-map", "hit-effects", "hitboxes", "chunk-borders", "light-overlay", "auto-sprint"}) on(n);
                 mc.player.setYRot(0);
                 mc.player.setXRot(10);
             });
@@ -85,11 +85,34 @@ public class ShowcaseTest implements FabricClientGameTest {
             ctx.waitTicks(10);
             ctx.takeScreenshot("show-emote-wheel");
             ctx.setScreen(() -> null);
-            for (String emote : new String[]{"Twerk", "Dab", "Floss", "Wave"}) {
+            ctx.runOnClient(mc -> { set("emotes", "stop-when-moving", "false"); Modules.get().get("hud").toggle(); });
+            for (String emote : new String[]{"Twerk", "Floss", "Disco", "Dab", "Chicken", "JumpingJacks"}) {
                 ctx.runOnClient(mc -> dev.basehunter.modules.fun.Emotes.get().play(dev.basehunter.modules.fun.Emotes.Emote.valueOf(emote)));
-                ctx.waitTicks(emote.equals("Twerk") ? 7 : 12);
-                ctx.takeScreenshot("show-emote-" + emote);
+                ctx.waitTicks(10);
+                for (int f = 0; f < 3; f++) { ctx.takeScreenshot("show-emote-" + emote + "-" + f); ctx.waitTicks(emote.equals("Twerk") ? 2 : 4); }
             }
+            // Dummies seen from the side, back and front.
+            ctx.runOnClient(mc -> {
+                dev.basehunter.modules.fun.Emotes.get().stop();
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                mc.player.setYRot(0); mc.player.setXRot(15);
+                float[] yaws = {90, 0, 180};
+                for (int i = 0; i < 3; i++) {
+                    var d = new net.minecraft.client.player.RemotePlayer(mc.level, new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Dummy" + i));
+                    d.setId(900001 + i);
+                    d.snapTo(mc.player.getX() + (i - 1) * 1.6, mc.player.getY(), mc.player.getZ() + 3.6, yaws[i], 0);
+                    d.setYHeadRot(yaws[i]); d.yBodyRot = yaws[i]; d.yBodyRotO = yaws[i]; d.yHeadRotO = yaws[i];
+                    mc.level.addEntity(d);
+                }
+            });
+            for (String emote : new String[]{"Twerk", "Floss", "Chicken", "Disco"}) {
+                ctx.runOnClient(mc -> { for (int i = 0; i < 3; i++) dev.basehunter.modules.fun.EmoteSync.forceRemote(900001 + i, dev.basehunter.modules.fun.Emotes.Emote.valueOf(emote)); });
+                ctx.waitTicks(10);
+                for (int f = 0; f < 4; f++) { ctx.takeScreenshot("show-dummy-" + emote + "-" + f); ctx.waitTicks(emote.equals("Twerk") ? 1 : 3); }
+            }
+            ctx.runOnClient(mc -> { for (int i = 0; i < 3; i++) { dev.basehunter.modules.fun.EmoteSync.forceRemote(900001 + i, null); mc.level.removeEntity(900001 + i, net.minecraft.world.entity.Entity.RemovalReason.DISCARDED); } });
+            ctx.runOnClient(mc -> { dev.basehunter.modules.fun.Emotes.get().play(dev.basehunter.modules.fun.Emotes.Emote.Twerk); Modules.get().get("hud").toggle(); });
+            ctx.waitTicks(6);
             ctx.runOnClient(mc -> {
                 if (!mc.player.isShiftKeyDown() && dev.basehunter.modules.fun.Emotes.get().playing() == null) throw new AssertionError("emote stopped early");
                 dev.basehunter.modules.fun.Emotes.get().stop();

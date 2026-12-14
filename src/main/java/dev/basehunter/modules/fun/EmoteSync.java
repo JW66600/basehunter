@@ -55,6 +55,9 @@ public final class EmoteSync {
     /** Test hook: also decode your own signal as the server echoes it back. */
     public static boolean includeSelf;
 
+    /** Test hook: make another player look like they're emoting. */
+    public static void forceRemote(int id, Emotes.Emote e) { if (e == null) remote.remove(id); else remote.put(id, e); }
+
     static void tick(Minecraft mc, boolean share, boolean receive) {
         clock++;
         // send
