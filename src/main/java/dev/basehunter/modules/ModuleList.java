@@ -56,6 +56,7 @@ public final class ModuleList {
         m.add(new dev.basehunter.hud.elements.StorageCounter());
         m.add(new dev.basehunter.hud.elements.ElytraHud());
         m.add(new dev.basehunter.hud.elements.KillStreakHud());
+        m.add(new dev.basehunter.hud.elements.MaceHud());
         // Render
         m.add(new ESP());
         m.add(new Tracers());
@@ -108,6 +109,7 @@ public final class ModuleList {
         m.add(new LongJump());
         // Combat
         m.add(new KillAura());
+        m.add(new Mace());
         m.add(new AutoTotem());
         m.add(new AutoCrystal());
         m.add(new AutoTrap());

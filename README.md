@@ -45,6 +45,18 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
   open to quick-stack everything the chest already has. Uses normal clicks at `clicks-per-tick`.
 - **Waypoints** show as light beams with the name and distance on screen, and point from the screen edge when behind you.
 - **Elytra HUD**: durability, flight time left (counts Unbreaking), rockets, speed and height, with a warning before it breaks.
+- **Mace** (Combat): everything for mace PvP.
+  - **Auto mace**: hit something while you're falling (more than 1.5 blocks, not gliding) and it switches to your best
+    mace first, then back. Density for big falls, Breach against full armour on short falls.
+  - **Auto smash**: swings for you when you're falling onto a target in reach (`min-fall`).
+  - **Shield breaker**: if they're blocking, the hit goes in with an axe to disable the shield.
+  - **Elytra mace**: picks the nearest target, climbs above them with rockets, dives straight down at them (a steep dive
+    keeps building fall distance), swaps the elytra for your best chestplate just before impact so the smash counts,
+    smashes, then puts the elytra back on and goes again (`repeat`). Needs an elytra and a chestplate (one worn, one in
+    your inventory), a mace and rockets in your hotbar.
+  - **Wind charge jump**: on the ground next to a target, fires a wind charge at your feet to launch up for a smash.
+  - Targets players by default (never friends); turn on `mobs` for hostile mobs.
+  - **Mace HUD**: fall distance, SMASH READY, predicted damage with your best mace, the elytra-mace phase and your last hit.
 - **Kill streak HUD**: streak, best streak and K/D, with "Double Kill", "Rampage"... callouts. Kill Effect has kill sounds.
 - **Updating**: when a new version is out, a popup offers to install it. Press **Update**, then restart Minecraft.
   You can also open it with `.update` or the update button in the menu.
