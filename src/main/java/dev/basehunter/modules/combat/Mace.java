@@ -71,7 +71,7 @@ public class Mace extends Module {
     private final Setting<Boolean> elytra = sgEly.add(new BoolSetting.Builder().name("elytra-mace")
         .description("Elytra mace. Needs an elytra and a chestplate (one worn, one in your inventory) and a mace in your hotbar; Auto mode also needs rockets.").defaultValue(false).build());
     private final Setting<EMode> eMode = sgEly.add(new EnumSetting.Builder<EMode>().name("mode")
-        .description("Assist: you fly, it aims your camera at the target and does the swaps and the hit. Auto: rocket up, chestplate drop + lock on, elytra + rocket down, chestplate + mace, smash.").defaultValue(EMode.Assist).build());
+        .description("Assist: you fly, it aims your camera at the target and does the swaps and the hit. Auto: rocket up, chestplate drop + lock on, elytra + rocket down, chestplate + mace, smash.").defaultValue(EMode.Auto).build());
     private final Setting<Integer> elyRange = sgEly.add(new IntSetting.Builder().name("target-range").description("How far away to pick a target.").defaultValue(64).range(8, 160).build());
     private final Setting<Boolean> skipFlying = sgEly.add(new BoolSetting.Builder().name("skip-flying-targets")
         .description("Ignore targets that are gliding (you can't get above them).").defaultValue(true).build());
@@ -83,9 +83,13 @@ public class Mace extends Module {
         .description("Swap the elytra for the chestplate this close to the target (blocks).").defaultValue(7).range(3, 20).build());
     private final Setting<Boolean> reEquip = sgEly.add(new BoolSetting.Builder().name("re-equip-elytra")
         .description("Put the elytra back on after the hit (or when you land).").defaultValue(true).build());
-    private final Setting<Integer> height = sgEly.add(new IntSetting.Builder().name("dive-height").description("Auto: how high above the target to start the dive.").defaultValue(30).range(8, 120).visible(() -> eMode.get() == EMode.Auto).build());
+    private final Setting<Integer> height = sgEly.add(new IntSetting.Builder().name("fly-height")
+        .description("Auto: how many blocks above the target you fly up with the elytra before coming back down to mace them. Higher = more fall distance = more damage, but a longer trip.")
+        .defaultValue(40).range(10, 300).sliderRange(10, 150).visible(() -> eMode.get() == EMode.Auto).build());
     private final Setting<Boolean> loop = sgEly.add(new BoolSetting.Builder().name("repeat").description("Auto: climb back up and dive again after each hit.").defaultValue(true).visible(() -> eMode.get() == EMode.Auto).build());
     private final Setting<Integer> rocketDelay = sgEly.add(new IntSetting.Builder().name("rocket-delay").description("Auto: ticks between rockets while climbing.").defaultValue(25).range(5, 100).visible(() -> eMode.get() == EMode.Auto).build());
+    private final Setting<Double> smoothness = sgEly.add(new DoubleSetting.Builder().name("smoothness")
+        .description("How smooth the camera turns are. 1 = snappy, 10 = very smooth.").defaultValue(5).range(1, 10).build());
     private final Setting<Double> turnSpeed = sgEly.add(new DoubleSetting.Builder().name("turn-speed").description("Auto: how fast it steers (degrees per second).").defaultValue(240).range(30, 1080).visible(() -> eMode.get() == EMode.Auto).build());
 
     private final Setting<Boolean> windJump = sgWind.add(new BoolSetting.Builder().name("wind-charge-jump")
@@ -283,9 +287,10 @@ public class Mace extends Module {
 
     /** Asks for the camera to turn toward these angles; applied smoothly every frame. */
     private void aim(float yaw, float pitch, double speed, double maxDegPerSec) {
+        double f = 5 / smoothness.get(); // 1 → 5x snappier, 10 → half speed
         want = new float[]{yaw, Mth.clamp(pitch, -90, 90)};
-        wantSpeed = speed;
-        wantMax = maxDegPerSec;
+        wantSpeed = speed * f;
+        wantMax = Math.max(90, maxDegPerSec * f);
     }
 
     private void setStatus(String s) {
@@ -463,11 +468,12 @@ public class Mace extends Module {
                 strikeTicks++;
                 setStatus("Smash!");
                 if (wearingElytra()) equip(false);
-                aim(at[0], at[1], 30, 1440);
+                aim(at[0], at[1], 18, 900);
                 int mace = bestMace(target);
                 if (mace >= 0) p.getInventory().setSelectedSlot(mace);
-                if (canSmash() && dist <= reach.get()) {
-                    strike(target, true);
+                // camera was already locked on during the dive: no snap, just hit once it's on them
+                if (canSmash() && dist <= reach.get() && (SmoothAim.diff(at) < 30 || strikeTicks > 6)) {
+                    strike(target, false);
                     lastHit = String.format("ely mace %.1f blocks → ~%.0f dmg", fall(), predicted(p.getMainHandItem()));
                     setPhase(Phase.Recover);
                 } else if (p.onGround() || strikeTicks > 40 || (strikeTicks > 3 && p.getY() < tp.y - 1)) {

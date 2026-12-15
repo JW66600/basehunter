@@ -51,12 +51,13 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
   - **Auto smash**: swings for you when you're falling onto a target in reach (`min-fall`).
   - **Shield breaker**: if they're blocking, the hit goes in with an axe to disable the shield.
   - **Elytra mace** (`elytra-mace`), two modes:
-    - **Assist** (default): you fly and move your camera. It pulls your aim onto the target (`aim-strength`, `aim-fov`),
+    - **Assist**: you fly and move your camera. It pulls your aim onto the target (`aim-strength`, `aim-fov`),
       and when you dive at them it swaps the elytra for your chestplate, pulls out the mace and smashes, then puts the
       elytra back on.
-    - **Auto**: the full combo for you: rockets up into the sky, swaps to the chestplate and drops while turning to
+    - **Auto** (default): the full combo for you: rockets up into the sky, swaps to the chestplate and drops while turning to
       lock onto the target, swaps the elytra back on and rockets down at them, then right before impact swaps to the
-      chestplate, pulls out the mace and hits. Then it goes again (`repeat`).
+      chestplate, pulls out the mace and hits. Then it goes again (`repeat`). `fly-height` sets how far above the
+      target it flies before coming down (10–300 blocks); `smoothness` sets how smooth the camera turns are.
     - Needs an elytra and a chestplate (one worn, one in your inventory) and a mace in your hotbar; Auto also needs rockets.
     - The Mace HUD shows what it's doing or what's missing.
   - **Wind charge jump**: on the ground next to a target, fires a wind charge at your feet to launch up for a smash.

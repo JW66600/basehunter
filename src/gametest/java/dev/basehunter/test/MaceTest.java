@@ -72,6 +72,7 @@ public class MaceTest implements FabricClientGameTest {
             ctx.runOnClient(mc -> {
                 mc.player.getInventory().setSelectedSlot(0);
                 Modules.get().get("mace").settings.get("mode").parse("Auto");
+                Modules.get().get("mace").settings.get("fly-height").parse("60");
                 Modules.get().get("mace").settings.get("elytra-mace").parse("true");
             });
             int waited = 0;
