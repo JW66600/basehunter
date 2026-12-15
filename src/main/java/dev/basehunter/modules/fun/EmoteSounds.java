@@ -43,7 +43,7 @@ final class EmoteSounds {
                 else if (t % 10 == 5) play(SoundEvents.NOTE_BLOCK_HAT.value(), 1.2f, 0.3f);
                 if (e == Emotes.Emote.Disco && t % 40 == 20) play(SoundEvents.NOTE_BLOCK_BIT.value(), 1.5f, 0.3f);
             }
-            case Clap -> { if (t % 4 == 0) play(SoundEvents.NOTE_BLOCK_HAT.value(), 1.6f, 0.35f); }
+            case Clap -> { if (t % 5 == 0) play(SoundEvents.NOTE_BLOCK_HAT.value(), 1.6f, 0.35f); }
             case Rain -> { if (t % 5 == 0) play(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.2f + (t % 15) / 30f, 0.25f); }
             case Chicken -> { if (t % 30 == 0 && t > 0) play(SoundEvents.CHICKEN_AMBIENT_BABY.value(), 1f, 0.5f); }
             case Laugh -> { if (t % 40 == 0 && t > 0) play(SoundEvents.WITCH_CELEBRATE, 1.3f, 0.5f); }

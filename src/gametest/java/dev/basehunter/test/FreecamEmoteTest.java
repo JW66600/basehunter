@@ -21,6 +21,7 @@ public class FreecamEmoteTest implements FabricClientGameTest {
             ctx.runOnClient(mc -> {
                 Module fc = Modules.get().get("freecam");
                 if (!fc.isActive()) fc.toggle();
+                if (!Emotes.get().isActive()) Emotes.get().toggle(); // an earlier test may have turned it off
                 Emotes.get().play(Emotes.Emote.Twerk);
             });
             ctx.waitTicks(10);

@@ -52,23 +52,32 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
     mace first, then back. Density for big falls, Breach against full armour on short falls.
   - **Auto smash**: swings for you when you're falling onto a target in reach (`min-fall`).
   - **Shield breaker**: if they're blocking, the hit goes in with an axe to disable the shield.
-  - **Elytra mace** (`elytra-mace`), two modes:
-    - **Assist**: you fly and move your camera. It pulls your aim onto the target (`aim-strength`, `aim-fov`),
-      and when you dive at them it swaps the elytra for your chestplate, pulls out the mace and smashes, then puts the
-      elytra back on.
-    - **Auto** (default): the full combo for you: rockets up into the sky, swaps to the chestplate and drops while turning to
-      lock onto the target, swaps the elytra back on and rockets down at them, then right before impact swaps to the
-      chestplate, pulls out the mace and hits. Then it goes again (`repeat`). `fly-height` sets how far above the
-      target it flies before coming down (10–300 blocks); `smoothness` sets how smooth the camera turns are;
-      `mace-draw-distance` pulls the mace out that many blocks early so it's already in hand.
-    - **Wind Burst combo** (Auto, `wind-burst-combo`): with a Wind Burst mace the smash launches you back up, so it goes
+  - **Elytra mace** (`elytra-mace`, or bind `toggle-key`), two modes:
+    - **Auto** (default): the full combo for you: rockets up into the sky, swaps to the chestplate and drops while
+      turning to lock on, swaps the elytra back on and rockets down at where they're *going to be*, then right before
+      impact swaps to the chestplate, pulls out the mace and hits. Then it goes again (`repeat`).
+    - **Assist**: you fly and move your camera. It pulls your aim onto them (`aim-strength`, `aim-fov`), and when your
+      dive is going to hit it swaps to the chestplate, pulls out the mace and smashes, then puts the elytra back on.
+    - **Hits moving players**: it tracks their speed and aims ahead (`predict-movement`), measures reach from your
+      eyes to their hitbox like the server does, and swaps `swap-lead` ticks before impact (the server needs at
+      least 2 to stop your glide, or the smash doesn't count).
+    - **Doesn't kill you**: it only swaps to the chestplate when your path really goes through them. If a dive is going
+      to miss (they moved, they died, they logged), it puts the elytra back on and pulls up instead of hitting the
+      ground in a chestplate (`miss-safety`). Tested with real fall damage: no damage taken, even when the target
+      vanished mid-dive.
+    - Picks targets by `target-priority` (closest, crosshair, lowest health), skips targets under a roof
+      (`skip-covered-targets`) and players who are flying (`skip-flying-targets`).
+    - `fly-height` (10–300 blocks) sets how high it goes before coming down; `smoothness` sets how smooth the camera
+      turns are; `mace-draw-distance` pulls the mace out early.
+    - **Wind Burst combo** (`wind-burst-combo`): with a Wind Burst mace the smash launches you back up, so it goes
       straight back down at them (elytra + rocket if they moved, or just falls on them) and repeats until they're dead.
-      `return-speed` (1–10) sets how fast it flies back to them; `max-combo` caps hits in a row before it climbs again.
+      `return-speed` (1–10) sets how fast it flies back; `max-combo` caps hits in a row before it climbs again.
+    - Render: a box on the target, where the hit will land, and your flight path.
     - Needs an elytra and a chestplate (one worn, one in your inventory) and a mace in your hotbar; Auto also needs rockets.
-    - The Mace HUD shows what it's doing or what's missing.
   - **Wind charge jump**: on the ground next to a target, fires a wind charge at your feet to launch up for a smash.
   - Targets players by default (never friends); turn on `mobs` for hostile mobs.
-  - **Mace HUD**: fall distance, SMASH READY, predicted damage with your best mace, the elytra-mace phase and your last hit.
+  - **Mace HUD**: fall distance, SMASH READY, predicted damage with your best mace, what elytra mace is doing,
+    the target's health and distance, the combo count and your last hit.
 - **Kill streak HUD**: streak, best streak and K/D, with "Double Kill", "Rampage"... callouts. Kill Effect has kill sounds.
 - **Updating**: when a new version is out, a popup offers to install it. Press **Update**, then restart Minecraft.
   You can also open it with `.update` or the update button in the menu.

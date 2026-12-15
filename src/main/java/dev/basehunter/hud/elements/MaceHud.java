@@ -28,13 +28,18 @@ public class MaceHud extends HudElement {
             : mc.player.isFallFlying() ? "§7gliding: swap off the elytra to smash" : "§7fall 1.5+ blocks to smash";
         String l3 = m.isActive() && !m.status().isEmpty() ? "§7ely mace§f " + m.status()
             : m.lastHit().isEmpty() ? null : "§7last §f" + m.lastHit();
-        int wd = Math.max(tw(l1), Math.max(tw(l2), l3 == null ? 0 : tw(l3))) + 8;
-        size(wd, l3 == null ? 24 : 35);
+        var t = m.isActive() && !m.status().isEmpty() ? m.target() : null;
+        String l4 = t == null || !t.isAlive() ? null : String.format("§7target §f%s §7%.0f§c❤ §7%.0fm%s", t.getName().getString(),
+            t.getHealth() + t.getAbsorptionAmount(), mc.player.distanceTo(t), m.combo() > 0 ? " §fcombo x" + m.combo() : "");
+        java.util.List<String> lines = new java.util.ArrayList<>(java.util.List.of(l1, l2));
+        if (l3 != null) lines.add(l3);
+        if (l4 != null) lines.add(l4);
+        int wd = 0;
+        for (String l : lines) wd = Math.max(wd, tw(l));
+        size(wd + 8, 3 + lines.size() * 11);
         panel(g, 0, 0, w, h);
         if (smash && (System.currentTimeMillis() / 250) % 2 == 0) Theme.rrect(g, 0, 0, w, h, 4, 0x30FFFFFF);
-        text(g, l1, 4, 3, Theme.TEXT);
-        text(g, l2, 4, 13, Theme.TEXT);
-        if (l3 != null) text(g, l3, 4, 24, Theme.TEXT);
+        for (int i = 0; i < lines.size(); i++) text(g, lines.get(i), 4, 3 + i * 11, Theme.TEXT);
         return true;
     }
 }
