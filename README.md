@@ -50,10 +50,15 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
     mace first, then back. Density for big falls, Breach against full armour on short falls.
   - **Auto smash**: swings for you when you're falling onto a target in reach (`min-fall`).
   - **Shield breaker**: if they're blocking, the hit goes in with an axe to disable the shield.
-  - **Elytra mace**: picks the nearest target, climbs above them with rockets, dives straight down at them (a steep dive
-    keeps building fall distance), swaps the elytra for your best chestplate just before impact so the smash counts,
-    smashes, then puts the elytra back on and goes again (`repeat`). Needs an elytra and a chestplate (one worn, one in
-    your inventory), a mace and rockets in your hotbar.
+  - **Elytra mace** (`elytra-mace`), two modes:
+    - **Assist** (default): you fly and move your camera. It pulls your aim onto the target (`aim-strength`, `aim-fov`),
+      and when you dive at them it swaps the elytra for your chestplate, pulls out the mace and smashes, then puts the
+      elytra back on.
+    - **Auto**: the full combo for you: rockets up into the sky, swaps to the chestplate and drops while turning to
+      lock onto the target, swaps the elytra back on and rockets down at them, then right before impact swaps to the
+      chestplate, pulls out the mace and hits. Then it goes again (`repeat`).
+    - Needs an elytra and a chestplate (one worn, one in your inventory) and a mace in your hotbar; Auto also needs rockets.
+    - The Mace HUD shows what it's doing or what's missing.
   - **Wind charge jump**: on the ground next to a target, fires a wind charge at your feet to launch up for a smash.
   - Targets players by default (never friends); turn on `mobs` for hostile mobs.
   - **Mace HUD**: fall distance, SMASH READY, predicted damage with your best mace, the elytra-mace phase and your last hit.

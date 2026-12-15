@@ -12,6 +12,7 @@ import dev.basehunter.renderer.RenderUtils;
 import dev.basehunter.settings.*;
 import dev.basehunter.util.FakeEntities;
 import dev.basehunter.util.InvUtils;
+import dev.basehunter.util.SmoothAim;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ServerboundAttackPacket;
@@ -34,19 +35,19 @@ import net.minecraft.world.phys.Vec3;
 /**
  * Everything for mace PvP.
  * <ul>
- *   <li><b>Auto mace:</b> when you hit something while a smash attack is possible (falling more than 1.5 blocks, not
- *   gliding), switches to your best mace first: Density for big falls, Breach against heavy armour for short ones.
- *   <b>Auto smash</b> also swings for you when you're falling onto someone in reach.</li>
- *   <li><b>Shield breaker:</b> if they're blocking with a shield, hits with an axe first to disable it.</li>
- *   <li><b>Elytra mace:</b> picks a target, climbs above them with rockets, dives straight at them (a steep dive keeps
- *   building fall distance), swaps the elytra for a chestplate just before impact so the smash counts, hits with the
- *   mace, then puts the elytra back on and climbs again.</li>
- *   <li><b>Wind charge jump:</b> on the ground next to a target, fires a wind charge at your feet to launch up for a smash.</li>
+ *   <li><b>Auto mace:</b> when you hit while a smash is possible (falling more than 1.5 blocks, not gliding), switches to
+ *   your best mace first. <b>Auto smash</b> swings for you when you're falling onto someone in reach.</li>
+ *   <li><b>Shield breaker:</b> if they're blocking, hits with an axe first to disable the shield.</li>
+ *   <li><b>Elytra mace, Assist mode</b> (default): you fly. It pulls your camera onto the target, swaps the elytra for
+ *   a chestplate when you're diving at them, smashes with the mace in reach, then puts the elytra back on.</li>
+ *   <li><b>Elytra mace, Auto mode:</b> it flies for you: takes off, climbs above the target, dives, swaps, smashes, repeats.</li>
+ *   <li><b>Wind charge jump:</b> on the ground near a target, fires a wind charge at your feet to launch up for a smash.</li>
  * </ul>
- * The server works out the real damage. Nothing here changes it.
+ * Camera turns happen every frame (smooth), not once per tick. The server works out the real damage.
  */
 public class Mace extends Module {
     public enum Phase { Idle, Takeoff, Climb, Approach, Dive, Strike, Recover }
+    public enum EMode { Assist, Auto }
 
     private final SettingGroup sgAuto = settings.getDefaultGroup();
     private final SettingGroup sgEly = settings.createGroup("Elytra Mace");
@@ -68,14 +69,24 @@ public class Mace extends Module {
     private final Setting<Boolean> mobs = sgAuto.add(new BoolSetting.Builder().name("mobs").description("Also target hostile mobs.").defaultValue(false).build());
 
     private final Setting<Boolean> elytra = sgEly.add(new BoolSetting.Builder().name("elytra-mace")
-        .description("Fly up, dive onto the nearest target, swap to a chestplate just before impact and smash. Needs an elytra or chestplate worn, the other in your inventory, a mace and rockets.").defaultValue(false).build());
-    private final Setting<Integer> elyRange = sgEly.add(new IntSetting.Builder().name("target-range").description("How far away to pick a target.").defaultValue(48).range(8, 160).build());
-    private final Setting<Integer> height = sgEly.add(new IntSetting.Builder().name("dive-height").description("How high above the target to start the dive.").defaultValue(30).range(8, 120).build());
+        .description("Elytra mace. Needs an elytra and a chestplate (one worn, one in your inventory) and a mace in your hotbar; Auto mode also needs rockets.").defaultValue(false).build());
+    private final Setting<EMode> eMode = sgEly.add(new EnumSetting.Builder<EMode>().name("mode")
+        .description("Assist: you fly, it aims your camera at the target and does the swaps and the hit. Auto: rocket up, chestplate drop + lock on, elytra + rocket down, chestplate + mace, smash.").defaultValue(EMode.Assist).build());
+    private final Setting<Integer> elyRange = sgEly.add(new IntSetting.Builder().name("target-range").description("How far away to pick a target.").defaultValue(64).range(8, 160).build());
+    private final Setting<Boolean> skipFlying = sgEly.add(new BoolSetting.Builder().name("skip-flying-targets")
+        .description("Ignore targets that are gliding (you can't get above them).").defaultValue(true).build());
+    private final Setting<Double> aimStrength = sgEly.add(new DoubleSetting.Builder().name("aim-strength")
+        .description("Assist: how hard your camera is pulled onto the target. Your mouse still works.").defaultValue(6).range(0.5, 30).visible(() -> eMode.get() == EMode.Assist).build());
+    private final Setting<Integer> aimFov = sgEly.add(new IntSetting.Builder().name("aim-fov")
+        .description("Assist: only pull when the target is within this many degrees of where you look.").defaultValue(70).range(10, 180).visible(() -> eMode.get() == EMode.Assist).build());
     private final Setting<Double> swapDistance = sgEly.add(new DoubleSetting.Builder().name("swap-distance")
-        .description("Swap the elytra for the chestplate this close to the target (blocks). Too close and the glide is still on when you hit.").defaultValue(7).range(3, 20).build());
-    private final Setting<Boolean> loop = sgEly.add(new BoolSetting.Builder().name("repeat").description("Climb back up and dive again after each hit.").defaultValue(true).build());
-    private final Setting<Integer> rocketDelay = sgEly.add(new IntSetting.Builder().name("rocket-delay").description("Ticks between rockets while climbing.").defaultValue(25).range(5, 100).build());
-    private final Setting<Double> turnSpeed = sgEly.add(new DoubleSetting.Builder().name("turn-speed").description("Degrees per tick while steering.").defaultValue(12).range(2, 90).build());
+        .description("Swap the elytra for the chestplate this close to the target (blocks).").defaultValue(7).range(3, 20).build());
+    private final Setting<Boolean> reEquip = sgEly.add(new BoolSetting.Builder().name("re-equip-elytra")
+        .description("Put the elytra back on after the hit (or when you land).").defaultValue(true).build());
+    private final Setting<Integer> height = sgEly.add(new IntSetting.Builder().name("dive-height").description("Auto: how high above the target to start the dive.").defaultValue(30).range(8, 120).visible(() -> eMode.get() == EMode.Auto).build());
+    private final Setting<Boolean> loop = sgEly.add(new BoolSetting.Builder().name("repeat").description("Auto: climb back up and dive again after each hit.").defaultValue(true).visible(() -> eMode.get() == EMode.Auto).build());
+    private final Setting<Integer> rocketDelay = sgEly.add(new IntSetting.Builder().name("rocket-delay").description("Auto: ticks between rockets while climbing.").defaultValue(25).range(5, 100).visible(() -> eMode.get() == EMode.Auto).build());
+    private final Setting<Double> turnSpeed = sgEly.add(new DoubleSetting.Builder().name("turn-speed").description("Auto: how fast it steers (degrees per second).").defaultValue(240).range(30, 1080).visible(() -> eMode.get() == EMode.Auto).build());
 
     private final Setting<Boolean> windJump = sgWind.add(new BoolSetting.Builder().name("wind-charge-jump")
         .description("On the ground near a target, fire a wind charge at your feet to launch up for a smash.").defaultValue(false).build());
@@ -88,43 +99,47 @@ public class Mace extends Module {
     private Phase phase = Phase.Idle;
     private LivingEntity target;
     private int rocketTimer, windTimer, swapBackSlot = -1, swapBackTicks, phaseTicks, strikeTicks;
-    private boolean resending;
-    private String lastHit = "";
+    private boolean resending, swappedForDive;
+    private String lastHit = "", status = "";
+    private float[] want;          // camera target, applied smoothly every frame
+    private double wantSpeed, wantMax;
+    private long lastFrame;
 
     public static Mace INSTANCE;
 
     public Mace() {
-        super(Category.Combat, "mace", "Mace PvP: auto mace swap and smash, shield breaker, wind charge jumps and full elytra mace (dive, swap, smash, repeat).");
+        super(Category.Combat, "mace", "Mace PvP: auto mace swap and smash, shield breaker, wind charge jumps and elytra mace (assist or full auto).");
         INSTANCE = this;
     }
 
     public Phase phase() { return phase; }
     public LivingEntity target() { return target; }
     public String lastHit() { return lastHit; }
+    /** Why elytra mace is waiting, or what it's doing. Shown on the Mace HUD. */
+    public String status() { return elytra.get() ? status : ""; }
+    public boolean assist() { return eMode.get() == EMode.Assist; }
 
     @Override
     public void onDeactivate() {
-        if (mc.options != null) mc.options.keyUp.setDown(false);
         phase = Phase.Idle;
         target = null;
+        want = null;
     }
 
     // ---------- damage maths (vanilla 26.2 numbers) ----------
 
-    /** Blocks fallen, as the client sees it. */
     public double fall() { return mc.player == null ? 0 : mc.player.fallDistance; }
 
     /** True when the next hit would be a smash attack: fallen more than 1.5 blocks and not gliding. */
     public boolean canSmash() { return mc.player != null && mc.player.fallDistance > 1.5 && !mc.player.isFallFlying(); }
 
-    /** Extra damage a mace smash adds for a fall: 4/block for the first 3, 2/block up to 8, then 1/block; Density adds 0.5/block per level. */
+    /** 4/block for the first 3 blocks, 2/block up to 8, then 1/block; Density adds 0.5/block per level. */
     public static double smashBonus(double fall, int density) {
         if (fall <= 1.5) return 0;
         double b = fall <= 3 ? 4 * fall : fall <= 8 ? 12 + 2 * (fall - 3) : 22 + (fall - 8);
         return b + density * 0.5 * fall;
     }
 
-    /** Damage before armour: mace base 6 plus the smash bonus. */
     public double predicted(ItemStack mace) { return 6 + smashBonus(fall(), level(mace, Enchantments.DENSITY)); }
 
     private int level(ItemStack s, ResourceKey<Enchantment> key) {
@@ -133,7 +148,6 @@ public class Mace extends Module {
         return EnchantmentHelper.getItemEnchantmentLevel(h, s);
     }
 
-    /** Best mace in the hotbar for this fall and target: Density for big falls, Breach for short falls on armoured targets. */
     private int bestMace(LivingEntity t) {
         var inv = mc.player.getInventory();
         int best = -1;
@@ -144,7 +158,6 @@ public class Mace extends Module {
             ItemStack s = inv.getItem(i);
             if (!s.is(Items.MACE)) continue;
             double score = smashBonus(f, level(s, Enchantments.DENSITY));
-            // Breach takes 15% of armour effectiveness per level: worth most on low falls against full armour
             score += level(s, Enchantments.BREACH) * 0.15 * armor * (f < 8 ? 1.5 : 0.6);
             if (score > bestScore) { bestScore = score; best = i; }
         }
@@ -155,6 +168,12 @@ public class Mace extends Module {
         var inv = mc.player.getInventory();
         for (int i = 0; i < 9; i++) if (p.test(inv.getItem(i))) return i;
         return -1;
+    }
+
+    private boolean has(java.util.function.Predicate<ItemStack> p) {
+        var inv = mc.player.getInventory();
+        for (int i = 0; i < 36; i++) if (p.test(inv.getItem(i))) return true;
+        return false;
     }
 
     private boolean valid(Entity e, double range) {
@@ -176,17 +195,15 @@ public class Mace extends Module {
         if (!(hit instanceof LivingEntity le)) return;
         int slot = pickWeapon(le);
         if (slot < 0 || slot == mc.player.getInventory().getSelectedSlot()) return;
-        // re-send the hit with the right item in hand (the slot change goes out first)
         e.cancel();
         int old = mc.player.getInventory().getSelectedSlot();
         mc.player.getInventory().setSelectedSlot(slot);
         resending = true;
         try { mc.gameMode.attack(mc.player, le); } finally { resending = false; }
-        noteHit(le, slot);
+        noteHit(slot);
         if (swapBack.get()) { swapBackSlot = old; swapBackTicks = 2; }
     }
 
-    /** Axe for a raised shield, mace when a smash is possible, otherwise nothing (-1). */
     private int pickWeapon(LivingEntity t) {
         if (shieldBreak.get() && t instanceof Player pl && pl.isBlocking()) {
             int axe = findHotbar(s -> s.is(ItemTags.AXES));
@@ -196,7 +213,7 @@ public class Mace extends Module {
         return -1;
     }
 
-    private void noteHit(LivingEntity t, int slot) {
+    private void noteHit(int slot) {
         ItemStack s = mc.player.getInventory().getItem(slot);
         if (s.is(Items.MACE)) lastHit = String.format("%.1f blocks → ~%.0f dmg", fall(), predicted(s));
         else if (s.is(ItemTags.AXES)) lastHit = "shield broken";
@@ -210,33 +227,40 @@ public class Mace extends Module {
         if (rocketTimer > 0) rocketTimer--;
         if (windTimer > 0) windTimer--;
         if (swapBackTicks > 0 && --swapBackTicks == 0 && swapBackSlot >= 0) { mc.player.getInventory().setSelectedSlot(swapBackSlot); swapBackSlot = -1; }
+        want = null;
 
-        if (elytra.get()) { elytraMace(); return; }
-        if (phase != Phase.Idle) { phase = Phase.Idle; mc.options.keyUp.setDown(false); }
-
-        LivingEntity near = nearest(reach.get() + 0.5);
-        if (autoSmash.get() && near != null && canSmash() && fall() >= minFall.get() && mc.player.getDeltaMovement().y < 0) strike(near);
-        if (windJump.get() && windTimer == 0 && mc.player.onGround()) {
-            LivingEntity w = nearest(windRange.get());
-            if (w != null) windJump();
+        if (elytra.get()) {
+            if (eMode.get() == EMode.Auto) elytraAuto(); else elytraAssist();
+            return;
         }
+        if (phase != Phase.Idle) { phase = Phase.Idle; target = null; }
+
+        LivingEntity near = nearest(reach.get() + 0.5, false);
+        if (autoSmash.get() && near != null && canSmash() && fall() >= minFall.get() && mc.player.getDeltaMovement().y < 0) strike(near, true);
+        if (windJump.get() && windTimer == 0 && mc.player.onGround() && nearest(windRange.get(), false) != null) windJump();
     }
 
-    private LivingEntity nearest(double range) {
+    private LivingEntity nearest(double range, boolean forElytra) {
         LivingEntity best = null;
-        for (Entity en : mc.level.entitiesForRendering())
-            if (valid(en, range) && (best == null || mc.player.distanceTo(en) < mc.player.distanceTo(best))) best = (LivingEntity) en;
+        for (Entity en : mc.level.entitiesForRendering()) {
+            if (!valid(en, range)) continue;
+            if (forElytra && skipFlying.get() && en instanceof LivingEntity le && le.isFallFlying()) continue;
+            if (best == null || mc.player.distanceTo(en) < mc.player.distanceTo(best)) best = (LivingEntity) en;
+        }
         return best;
     }
 
-    /** Looks at the target and hits it (auto-mace picks the weapon via the attack hook). */
-    private void strike(LivingEntity t) {
-        if (mc.player.distanceTo(t) > reach.get()) return;
-        float[] a = angles(t.position().add(0, t.getBbHeight() * 0.5, 0));
-        mc.player.setYRot(a[0]);
-        mc.player.setXRot(a[1]);
+    /** Hits the target. snap = turn to it first (auto smash); otherwise the frame aim already has it in view. */
+    private boolean strike(LivingEntity t, boolean snap) {
+        if (mc.player.distanceTo(t) > reach.get()) return false;
+        if (snap) {
+            float[] a = angles(t.position().add(0, t.getBbHeight() * 0.5, 0));
+            mc.player.setYRot(a[0]);
+            mc.player.setXRot(a[1]);
+        }
         mc.gameMode.attack(mc.player, t);
         mc.player.swing(InteractionHand.MAIN_HAND);
+        return true;
     }
 
     private void windJump() {
@@ -257,15 +281,37 @@ public class Mace extends Module {
         return new float[]{(float) Math.toDegrees(Math.atan2(dz, dx)) - 90f, (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)))};
     }
 
-    private void steer(float yaw, float pitch) {
-        float max = turnSpeed.get().floatValue();
-        mc.player.setYRot(mc.player.getYRot() + Mth.clamp(Mth.wrapDegrees(yaw - mc.player.getYRot()), -max, max));
-        mc.player.setXRot(Mth.clamp(mc.player.getXRot() + Mth.clamp(pitch - mc.player.getXRot(), -max, max), -90, 90));
+    /** Asks for the camera to turn toward these angles; applied smoothly every frame. */
+    private void aim(float yaw, float pitch, double speed, double maxDegPerSec) {
+        want = new float[]{yaw, Mth.clamp(pitch, -90, 90)};
+        wantSpeed = speed;
+        wantMax = maxDegPerSec;
     }
 
-    // ---------- elytra mace ----------
+    private void setStatus(String s) {
+        if (!s.equals(status) && !s.isEmpty() && (s.startsWith("No ") || s.startsWith("Can't"))) warning(s);
+        status = s;
+    }
+
+    // ---------- elytra mace: gear ----------
 
     private boolean wearingElytra() { return mc.player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA); }
+
+    private boolean hasChestplate() {
+        ItemStack c = mc.player.getItemBySlot(EquipmentSlot.CHEST);
+        return (!c.isEmpty() && !c.is(Items.ELYTRA)) || has(s -> s.is(ItemTags.CHEST_ARMOR));
+    }
+
+    private boolean hasElytra() { return wearingElytra() || has(s -> s.is(Items.ELYTRA) && s.getDamageValue() < s.getMaxDamage() - 1); }
+
+    /** What's missing for elytra mace, or null when ready. */
+    private String missingGear(boolean needRockets) {
+        if (findHotbar(s -> s.is(Items.MACE)) < 0) return "No mace in your hotbar.";
+        if (!hasElytra()) return "No elytra (worn or in your inventory).";
+        if (!hasChestplate()) return "No chestplate to swap to: without one you're still gliding when you hit, and gliding hits can't smash.";
+        if (needRockets && findHotbar(s -> s.is(Items.FIREWORK_ROCKET)) < 0) return "No rockets in your hotbar (Auto mode needs them to climb).";
+        return null;
+    }
 
     /** Swaps the chest slot with an elytra (true) or the best chestplate (false) from the inventory. */
     private boolean equip(boolean wantElytra) {
@@ -285,86 +331,165 @@ public class Mace extends Module {
         return InvUtils.move(from, 38); // 38 = chest armour slot
     }
 
-    private void setPhase(Phase p) { phase = p; phaseTicks = 0; }
+    /** Swap point: the setting, or further out when diving fast (about 5 ticks ahead so the server has stopped the glide). */
+    private double swapAt() { return Math.max(swapDistance.get(), mc.player.getDeltaMovement().length() * 5); }
 
-    private void elytraMace() {
+    private LivingEntity pickTarget() {
+        if (target != null && target.isAlive() && valid(target, elyRange.get() * 1.5)
+            && !(skipFlying.get() && target.isFallFlying())) return target;
+        LivingEntity t = nearest(elyRange.get(), true);
+        if (t != null && t != target) Notifications.push("Elytra mace", "Target: " + t.getName().getString(), Notifications.Kind.INFO);
+        return t;
+    }
+
+    // ---------- elytra mace: Assist (you fly) ----------
+
+    private void elytraAssist() {
         var p = mc.player;
-        phaseTicks++;
-        if (target == null || !target.isAlive() || p.distanceTo(target) > elyRange.get() * 1.5) {
-            target = null;
-            for (Entity en : mc.level.entitiesForRendering())
-                if (valid(en, elyRange.get()) && (target == null || p.distanceTo(en) < p.distanceTo(target))) target = (LivingEntity) en;
-            if (target == null) { if (phase != Phase.Idle) { mc.options.keyUp.setDown(false); setPhase(Phase.Idle); } return; }
-            Notifications.push("Elytra mace", "Target: " + target.getName().getString(), Notifications.Kind.INFO);
-            if (phase == Phase.Idle) setPhase(p.isFallFlying() ? Phase.Climb : Phase.Takeoff);
-        }
-        if (findHotbar(s -> s.is(Items.MACE)) < 0) { warning("No mace in your hotbar."); toggle(); return; }
+        phase = Phase.Idle;
+        String miss = missingGear(false);
+        if (miss != null) { setStatus(miss); return; }
+        target = pickTarget();
 
-        Vec3 tp = target.position();
-        double horiz = Math.hypot(tp.x - p.getX(), tp.z - p.getZ());
-        double above = p.getY() - tp.y;
-        switch (phase) {
-            case Idle -> setPhase(p.isFallFlying() ? Phase.Climb : Phase.Takeoff);
-            case Takeoff -> {
-                if (!wearingElytra() && !equip(true)) { warning("No elytra to fly with."); toggle(); return; }
-                if (p.isFallFlying()) { setPhase(Phase.Climb); return; }
-                if (p.onGround()) { p.jumpFromGround(); return; }
-                if (p.getDeltaMovement().y < 0 && p.tryToStartFallFlying()) {
-                    mc.getConnection().send(new ServerboundPlayerCommandPacket(p, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
-                    p.setXRot(-50);
-                    rocket();
-                }
-                if (phaseTicks > 60) setPhase(Phase.Takeoff);
-            }
-            case Climb -> {
-                if (!p.isFallFlying()) { setPhase(Phase.Takeoff); return; }
-                steer(angles(tp)[0], -45);
-                mc.options.keyUp.setDown(true);
-                if (p.getDeltaMovement().length() * 20 < 25) rocket();
-                if (above >= height.get()) setPhase(Phase.Approach);
-            }
-            case Approach -> {
-                if (!p.isFallFlying()) { setPhase(Phase.Takeoff); return; }
-                // fly level to a point above them; start the dive when the angle down is steep enough
-                steer(angles(tp)[0], above < height.get() - 6 ? -25 : 0);
-                if (above < height.get() - 10 && rocketTimer == 0) rocket();
-                if (horiz < above * 0.9) setPhase(Phase.Dive);
-            }
-            case Dive -> {
-                if (!p.isFallFlying()) { setPhase(Phase.Strike); return; }
-                float[] a = angles(tp.add(0, target.getBbHeight() * 0.5, 0));
-                steer(a[0], Math.max(a[1], 35)); // steep: diving faster than 0.5 b/t keeps building fall distance
-                if (p.distanceTo(target) <= swapDistance.get() || above < 4) {
-                    equip(false); // glide stops once the elytra is off; the fall distance stays
-                    setPhase(Phase.Strike);
-                    strikeTicks = 0;
-                }
-                if (horiz > above * 2.5 && phaseTicks > 20) setPhase(Phase.Approach); // overshot
-            }
-            case Strike -> {
-                strikeTicks++;
-                float[] a = angles(tp.add(0, target.getBbHeight() * 0.5, 0));
-                mc.player.setYRot(a[0]);
-                mc.player.setXRot(a[1]);
-                int mace = bestMace(target);
-                if (mace >= 0) p.getInventory().setSelectedSlot(mace);
-                // one tick after the swap so the server has stopped the glide
-                if (strikeTicks >= 2 && canSmash() && p.distanceTo(target) <= reach.get()) {
-                    mc.gameMode.attack(p, target);
-                    p.swing(InteractionHand.MAIN_HAND);
-                    lastHit = String.format("ely mace %.1f blocks → ~%.0f dmg", fall(), predicted(p.getMainHandItem()));
-                    setPhase(Phase.Recover);
-                } else if (p.onGround() || strikeTicks > 40) setPhase(Phase.Recover); // missed
-            }
-            case Recover -> {
-                if (phaseTicks == 1) equip(true);
-                if (!loop.get()) { mc.options.keyUp.setDown(false); target = null; setPhase(Phase.Idle); toggleElytraOff(); return; }
-                if (phaseTicks > 3) setPhase(Phase.Takeoff);
+        // landed or stopped falling after a dive: put the elytra back on for the next one
+        if (swappedForDive && (p.onGround() || p.isInWater() || (p.getDeltaMovement().y > -0.05 && !p.isFallFlying() && strikeTicks > 10))) {
+            if (reEquip.get()) equip(true);
+            swappedForDive = false;
+        }
+        if (swappedForDive) strikeTicks++;
+        if (target == null) { setStatus("No target in range."); return; }
+
+        Vec3 aimPoint = target.position().add(0, target.getBbHeight() * 0.5, 0);
+        float[] a = angles(aimPoint);
+        float off = SmoothAim.diff(a);
+        double dist = p.distanceTo(target);
+        boolean airborne = p.isFallFlying() || (!p.onGround() && p.getDeltaMovement().y < -0.2);
+
+        if (!airborne) { setStatus("Ready: take off and dive at " + target.getName().getString() + "."); return; }
+        // pull your camera onto them while they're roughly in front of you
+        if (off <= aimFov.get()) aim(a[0], a[1], aimStrength.get(), 720);
+
+        if (p.isFallFlying()) {
+            boolean diving = p.getDeltaMovement().y < -0.3 && p.getY() > target.getY();
+            if (diving && dist <= swapAt() && off <= 35) {
+                equip(false); // glide ends, fall distance stays
+                swappedForDive = true;
+                strikeTicks = 0;
+                setStatus("Swapped to chestplate: smash incoming.");
+            } else setStatus(diving ? String.format("Diving: %.0f blocks, fall %.0f", dist, fall()) : "Get above them and dive (look down at them).");
+        }
+        if (!p.isFallFlying() && canSmash()) {
+            int mace = bestMace(target);
+            if (mace >= 0) p.getInventory().setSelectedSlot(mace);
+            if (strikeTicks >= 1 && dist <= reach.get() && off <= 60) {
+                strike(target, false);
+                lastHit = String.format("ely mace %.1f blocks → ~%.0f dmg", fall(), predicted(p.getMainHandItem()));
+                if (reEquip.get()) equip(true);
+                swappedForDive = false;
             }
         }
     }
 
-    private void toggleElytraOff() { elytra.set(false); }
+    // ---------- elytra mace: Auto (it flies) ----------
+
+    private void setPhase(Phase p) { phase = p; phaseTicks = 0; }
+
+    private void elytraAuto() {
+        var p = mc.player;
+        phaseTicks++;
+        String miss = missingGear(true);
+        if (miss != null) { setStatus(miss); if (phase != Phase.Idle) setPhase(Phase.Idle); return; }
+        target = pickTarget();
+        if (target == null) {
+            setStatus("No target in range" + (skipFlying.get() ? " (flying players are skipped)." : "."));
+            if (phase != Phase.Idle) setPhase(Phase.Idle);
+            return;
+        }
+        if (phase == Phase.Idle) setPhase(p.isFallFlying() ? Phase.Climb : Phase.Takeoff);
+
+        Vec3 tp = target.position();
+        float[] at = angles(tp.add(0, target.getBbHeight() * 0.5, 0));
+        double horiz = Math.hypot(tp.x - p.getX(), tp.z - p.getZ());
+        double above = p.getY() - tp.y;
+        double dist = p.distanceTo(target);
+        double wantAbove = Math.min(height.get(), mc.level.getMaxY() - 4 - tp.y);
+        double turn = turnSpeed.get();
+        switch (phase) {
+            case Takeoff -> {
+                setStatus("Taking off");
+                if (!wearingElytra() && !equip(true)) { setStatus("No elytra to fly with."); return; }
+                if (p.isFallFlying()) { setPhase(Phase.Climb); return; }
+                if (p.onGround()) { p.jumpFromGround(); return; }
+                if (p.getDeltaMovement().y < 0) startGlide();
+            }
+            // 1. rocket up into the sky near them
+            case Climb -> {
+                if (!p.isFallFlying()) { setPhase(Phase.Takeoff); return; }
+                setStatus(String.format("Climbing %.0f / %.0f above target", above, wantAbove));
+                if (horiz > 12) aim(at[0], -35, 10, turn); else aim(p.getYRot(), -80, 10, turn);
+                if (p.getDeltaMovement().length() * 20 < 30) rocket();
+                if (above >= wantAbove && horiz < 20) { equip(false); setPhase(Phase.Approach); }
+                else if (phaseTicks > 300) {
+                    if (above > 12) { setStatus("Can't get higher: dropping from here."); equip(false); setPhase(Phase.Approach); }
+                    else phaseTicks = 0;
+                }
+            }
+            // 2. chestplate on: drop, turn around and lock onto them
+            case Approach -> {
+                setStatus("Chestplate on: locking on to " + target.getName().getString());
+                if (wearingElytra()) equip(false);
+                aim(at[0], at[1], 20, turn * 2);
+                if (dist <= swapAt() + 2) { setPhase(Phase.Strike); strikeTicks = 0; } // already close: just fall onto them
+                else if (phaseTicks >= 6 && SmoothAim.diff(at) < 8) setPhase(Phase.Dive);
+                else if (phaseTicks > 30) setPhase(Phase.Dive);
+            }
+            // 3. elytra back on, rocket straight down at them
+            case Dive -> {
+                aim(at[0], at[1], 25, turn * 2);
+                if (!p.isFallFlying()) {
+                    setStatus("Elytra on: rocketing down");
+                    if (!wearingElytra()) { if (!equip(true)) { setStatus("No elytra (worn or in your inventory)."); setPhase(Phase.Strike); } return; }
+                    startGlide();
+                    if (phaseTicks > 10) { setPhase(Phase.Strike); strikeTicks = 0; } // couldn't glide: fall onto them
+                    return;
+                }
+                if (rocketTimer == 0 && p.getDeltaMovement().y > -1.2 && above > 8) { rocketTimer = 0; rocket(); }
+                setStatus(String.format("Diving: %.0f blocks, fall %.0f", dist, fall()));
+                // 4. right before impact: chestplate on, mace out
+                if (dist <= swapAt() || above < 4) { equip(false); setPhase(Phase.Strike); strikeTicks = 0; }
+                else if (above < -2 || phaseTicks > 120) setPhase(Phase.Climb); // overshot
+            }
+            case Strike -> {
+                strikeTicks++;
+                setStatus("Smash!");
+                if (wearingElytra()) equip(false);
+                aim(at[0], at[1], 30, 1440);
+                int mace = bestMace(target);
+                if (mace >= 0) p.getInventory().setSelectedSlot(mace);
+                if (canSmash() && dist <= reach.get()) {
+                    strike(target, true);
+                    lastHit = String.format("ely mace %.1f blocks → ~%.0f dmg", fall(), predicted(p.getMainHandItem()));
+                    setPhase(Phase.Recover);
+                } else if (p.onGround() || strikeTicks > 40 || (strikeTicks > 3 && p.getY() < tp.y - 1)) {
+                    setStatus("Missed: going again.");
+                    setPhase(Phase.Recover);
+                }
+            }
+            case Recover -> {
+                if (phaseTicks == 1) equip(true); // elytra back on before landing
+                if (!loop.get()) { target = null; setPhase(Phase.Idle); elytra.set(false); return; }
+                if (phaseTicks > 3) setPhase(Phase.Takeoff);
+            }
+            default -> {}
+        }
+    }
+
+    private void startGlide() {
+        var p = mc.player;
+        if (p.onGround() || p.isFallFlying() || !wearingElytra()) return;
+        if (p.tryToStartFallFlying())
+            mc.getConnection().send(new ServerboundPlayerCommandPacket(p, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+    }
 
     private void rocket() {
         if (rocketTimer > 0) return;
@@ -377,8 +502,16 @@ public class Mace extends Module {
         rocketTimer = rocketDelay.get();
     }
 
+    // ---------- every frame: smooth camera + render ----------
+
     @EventHandler
     private void onRender(Render3DEvent e) {
+        long now = System.nanoTime();
+        double dt = lastFrame == 0 ? 0.016 : Math.min(0.1, (now - lastFrame) / 1e9);
+        lastFrame = now;
+        if (mc.player == null) return;
+        if (want != null && mc.gui.screen() == null) SmoothAim.step(want, wantSpeed, wantMax, 1, dt, false);
+
         if (!render.get() || target == null || !elytra.get()) return;
         var t = target;
         e.renderer.boxLines(t.getX() - 0.4, t.getY(), t.getZ() - 0.4, t.getX() + 0.4, t.getY() + t.getBbHeight(), t.getZ() + 0.4, color.get(), 0);
@@ -387,7 +520,7 @@ public class Mace extends Module {
 
     @Override
     public String getInfoString() {
-        if (elytra.get() && target != null) return phase.name().toLowerCase() + " " + target.getName().getString();
+        if (elytra.get() && target != null) return (assist() ? "assist " : phase.name().toLowerCase() + " ") + target.getName().getString();
         return canSmash() ? String.format("%.1fb", fall()) : null;
     }
 }

@@ -26,8 +26,7 @@ public class MaceHud extends HudElement {
         String l1 = (smash ? "§fSMASH READY" : "§7Mace") + "  §7fall §f" + String.format("%.1f", m.fall()) + "b";
         String l2 = smash && !mace.isEmpty() ? "§7~§f" + Math.round(m.predicted(mace)) + " §7dmg before armour"
             : mc.player.isFallFlying() ? "§7gliding: swap off the elytra to smash" : "§7fall 1.5+ blocks to smash";
-        String l3 = m.isActive() && m.phase() != Mace.Phase.Idle && m.target() != null
-            ? "§7ely mace §f" + m.phase().name().toLowerCase() + " §7→ §f" + m.target().getName().getString()
+        String l3 = m.isActive() && !m.status().isEmpty() ? "§7ely mace§f " + m.status()
             : m.lastHit().isEmpty() ? null : "§7last §f" + m.lastHit();
         int wd = Math.max(tw(l1), Math.max(tw(l2), l3 == null ? 0 : tw(l3))) + 8;
         size(wd, l3 == null ? 24 : 35);
