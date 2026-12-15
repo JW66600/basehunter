@@ -8,7 +8,7 @@ It needs only Fabric API. Mod Menu is optional.
 2. Download `basehunter-x.y.z.jar` from the [latest release](https://github.com/JW66600/basehunter/releases/latest) and put it in your `mods` folder.
 3. Start the game and press **X**.
 
-**Updating:** when a new version is out, the menu shows an "Update" button in its top bar and you get a chat message. Click the button, download the new jar, and delete the old `basehunter-*.jar` from `mods` (keep only one).
+**Updating:** when a new version is out, a popup offers to install it. Press **Update**, keep playing, and the new version is in next time you start Minecraft. The old jar is removed for you.
 
 Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/meteor-client) (the 3D renderer, the render and packet hooks, and some inventory and color code), so this mod is licensed **GPL-3.0**.
 
