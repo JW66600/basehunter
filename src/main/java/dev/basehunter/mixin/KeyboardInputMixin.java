@@ -16,7 +16,8 @@ public abstract class KeyboardInputMixin extends ClientInput {
     @Inject(method = "tick", at = @At("TAIL"))
     private void basehunter$freeze(CallbackInfo ci) {
         if (Freecam.on() || dev.basehunter.util.InvUtils.freezeTicks > 0) {
-            this.keyPresses = Input.EMPTY;
+            boolean twerk = Freecam.on() && dev.basehunter.modules.fun.Emotes.twerkCrouch();
+            this.keyPresses = twerk ? new Input(false, false, false, false, false, true, false) : Input.EMPTY;
             this.moveVector = Vec2.ZERO;
             return;
         }

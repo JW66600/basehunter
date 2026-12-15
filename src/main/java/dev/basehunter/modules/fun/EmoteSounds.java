@@ -25,6 +25,10 @@ final class EmoteSounds {
             case TPose -> play(SoundEvents.NOTE_BLOCK_BIT.value(), 0.5f, 0.6f);
             case Wave -> play(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.4f, 0.4f);
             case Point -> play(SoundEvents.NOTE_BLOCK_PLING.value(), 1.6f, 0.4f);
+            case Victory -> play(SoundEvents.PLAYER_LEVELUP, 1.0f, 0.4f);
+            case GG -> play(SoundEvents.NOTE_BLOCK_BELL.value(), 1.3f, 0.5f);
+            case Cry -> play(SoundEvents.VILLAGER_NO, 0.8f, 0.6f);
+            case LTaunt -> play(SoundEvents.NOTE_BLOCK_DIDGERIDOO.value(), 0.8f, 0.5f);
             default -> {}
         }
     }

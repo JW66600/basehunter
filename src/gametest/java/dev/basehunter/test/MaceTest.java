@@ -82,7 +82,7 @@ public class MaceTest implements FabricClientGameTest {
                 ctx.waitTicks(4);
                 waited += 4;
                 String ph = ctx.computeOnClient(mc -> Mace.INSTANCE.phase() + " y=" + Math.round(mc.player.getY()) + " fall=" + String.format("%.1f", mc.player.fallDistance)
-                    + " dist=" + (Mace.INSTANCE.target() == null ? -1 : Math.round(mc.player.distanceTo(Mace.INSTANCE.target()))) + " gliding=" + mc.player.isFallFlying() + " chest=" + mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem());
+                    + " dist=" + (Mace.INSTANCE.target() == null ? -1 : Math.round(mc.player.distanceTo(Mace.INSTANCE.target()))) + " held=" + mc.player.getMainHandItem().getItem() + " gliding=" + mc.player.isFallFlying() + " chest=" + mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem());
                 if (!ph.equals(log)) { System.out.println("[mace-test] t=" + waited + " " + ph); log = ph; }
                 if (!shot && ph.startsWith("Dive")) { ctx.takeScreenshot("mace-ely-dive"); shot = true; }
                 if (s.computeOnServer(srv -> zombies(srv, "ely")) == 0) break;
@@ -129,6 +129,41 @@ public class MaceTest implements FabricClientGameTest {
             String after3 = ctx.computeOnClient(mc -> Mace.INSTANCE.lastHit() + " chest=" + mc.player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem());
             System.out.println("[mace-test] assist: zombies left " + left3 + " after " + w3 + " ticks, " + after3);
             if (left3 != 0) fails.add("assist mode did not kill");
+            ctx.runOnClient(mc -> Modules.get().get("mace").settings.get("elytra-mace").parse("false"));
+
+            // ---- 4: Wind Burst combo on a 300 HP zombie: after the first smash it must go straight back down, again and again ----
+            s.runCommand("clear @a");
+            s.runCommand("item replace entity @a armor.chest with minecraft:elytra");
+            s.runCommand("item replace entity @a inventory.0 with minecraft:netherite_chestplate");
+            s.runCommand("item replace entity @a hotbar.0 with minecraft:diamond_sword");
+            s.runCommand("item replace entity @a hotbar.1 with minecraft:mace[enchantments={\"minecraft:wind_burst\":3}]");
+            s.runCommand("item replace entity @a hotbar.2 with minecraft:firework_rocket 64");
+            s.runCommand("summon minecraft:zombie 260 -60 100 {NoAI:1b,Tags:[\"combo\"],PersistenceRequired:1b,attributes:[{id:\"minecraft:max_health\",base:300}],Health:300f}");
+            s.runCommand("tp @p 230.5 -60 100.5 -90 0");
+            ctx.waitTicks(10);
+            int hits0 = ctx.computeOnClient(mc -> Mace.INSTANCE.hits());
+            ctx.runOnClient(mc -> {
+                mc.player.getInventory().setSelectedSlot(0);
+                Modules.get().get("mace").settings.get("mode").parse("Auto");
+                Modules.get().get("mace").settings.get("fly-height").parse("40");
+                Modules.get().get("mace").settings.get("return-speed").parse("10");
+                Modules.get().get("mace").settings.get("elytra-mace").parse("true");
+            });
+            int w4 = 0, climbsAfterHit = 0, maxCombo = 0;
+            String prev4 = "";
+            while (w4 < 900 && s.computeOnServer(srv -> zombies(srv, "combo")) > 0) {
+                ctx.waitTicks(4);
+                w4 += 4;
+                String st = ctx.computeOnClient(mc -> Mace.INSTANCE.phase() + " combo=" + Mace.INSTANCE.combo() + " y=" + Math.round(mc.player.getY()));
+                int c = ctx.computeOnClient(mc -> Mace.INSTANCE.combo());
+                maxCombo = Math.max(maxCombo, c);
+                if (!st.equals(prev4)) { System.out.println("[mace-test] combo t=" + w4 + " " + st); prev4 = st; }
+                if (st.startsWith("Climb") && c > 0) climbsAfterHit++;
+            }
+            int hits4 = ctx.computeOnClient(mc -> Mace.INSTANCE.hits()) - hits0;
+            int left4 = s.computeOnServer(srv -> zombies(srv, "combo"));
+            System.out.println("[mace-test] wind burst: hits " + hits4 + ", best combo " + maxCombo + ", zombies left " + left4 + " after " + w4 + " ticks");
+            if (maxCombo < 2) fails.add("wind burst combo did not chain (best " + maxCombo + ")");
             ctx.runOnClient(mc -> Modules.get().get("mace").settings.get("elytra-mace").parse("false"));
 
             System.out.println("[mace-test] " + (fails.isEmpty() ? "ALL PASSED" : "FAILED: " + fails));

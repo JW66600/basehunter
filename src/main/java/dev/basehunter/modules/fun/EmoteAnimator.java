@@ -34,15 +34,31 @@ final class EmoteAnimator {
         float lift;                    // whole body up (px), e.g. jumping
     }
 
-    private static final Map<Integer, float[]> started = new HashMap<>(); // id -> {emote ordinal, start age}
+    // id -> {emote ordinal, animation start, blend-in start, last drawn} on one shared clock, so players can be synced
+    private static final Map<Integer, float[]> started = new HashMap<>();
+    private static final long T0 = System.nanoTime();
+
+    /** Shared clock in ticks (20 per second), the same for every player drawn. */
+    static float now() { return (System.nanoTime() - T0) / 5e7f; }
+
+    /** Test hook: animation time of a player's current emote, or -1. */
+    public static float timeOf(int id) { float[] st = started.get(id); return st == null ? -1 : now() - st[1]; }
 
     static void apply(PlayerModel m, AvatarRenderState s, Emotes.Emote e) {
         if (e == null) { started.remove(s.id); return; }
+        float n = now();
         float[] st = started.get(s.id);
-        if (st == null || st[0] != e.ordinal() || s.ageInTicks < st[1]) started.put(s.id, st = new float[]{e.ordinal(), s.ageInTicks});
-        float t = s.ageInTicks - st[1];
-        if (Boolean.getBoolean("basehunter.emoteDebug") && t < 0.5f) System.out.println("[emote] " + s.id + " " + e + " yaw " + s.bodyRot);
-        float w = smooth(Math.min(1f, t / 5f));
+        if (st == null || st[0] != e.ordinal()) {
+            float start = n;
+            // sync: line up with anyone already doing this emote
+            if (Emotes.syncOn())
+                for (float[] o : started.values()) if (o[0] == e.ordinal() && n - o[3] < 20) start = Math.min(start, o[1]);
+            started.put(s.id, st = new float[]{e.ordinal(), start, n, n});
+        }
+        st[3] = n;
+        float t = n - st[1];
+        if (Boolean.getBoolean("basehunter.emoteDebug") && n - st[2] < 0.5f) System.out.println("[emote] " + s.id + " " + e + " yaw " + s.bodyRot);
+        float w = smooth(Math.min(1f, (n - st[2]) / 5f));
         Pose p = new Pose();
         pose(e, t, p);
         put(m, p, w);
@@ -247,6 +263,69 @@ final class EmoteAnimator {
                 p.lax = -1.0f; p.lay = 0.35f;                                // holding the stack
                 p.headX = 0.15f; p.headY = 0.1f;
                 p.by = 0.05f * f;
+            }
+            case CrouchSpam -> {
+                // fast crouch-uncrouch
+                float u = smooth(Mth.clamp(wave(t * 1.4f) * 1.6f - 0.3f, 0f, 1f));
+                p.bx = 0.5f * u;
+                p.hz = 2.6f * u;
+                p.lift = -2.2f * u;
+                p.headX = -0.3f * u;
+                p.rax = 0.25f * u; p.lax = 0.25f * u;
+            }
+            case LTaunt -> {
+                // "L" on the forehead, swaying
+                p.rax = -2.55f; p.ray = -0.35f; p.raz = 0.3f;
+                p.lax = 0.1f; p.laz = -0.35f;
+                p.bz = 0.07f * sin(t * 0.3f); p.hx = 0.5f * sin(t * 0.3f);
+                p.headZ = -0.12f * sin(t * 0.3f); p.headX = -0.1f;
+            }
+            case GG -> {
+                // quick nod with both thumbs out front
+                float n = Math.max(0f, sin(t * 0.35f));
+                p.rax = -1.25f; p.ray = 0.1f; p.lax = -1.25f; p.lay = -0.1f;
+                p.bx = 0.25f * n; p.headX = 0.35f * n;
+                p.hz = -0.8f * n;
+            }
+            case Sit -> {
+                // sit on the ground, hands on the knees
+                p.plant = false;
+                p.rlx = -1.45f; p.llx = -1.45f; p.rlz = 0.12f; p.llz = -0.12f;
+                p.lift = -10f;
+                p.bx = -0.08f;
+                p.rax = -0.75f; p.lax = -0.75f; p.raz = 0.12f; p.laz = -0.12f;
+                p.headX = 0.05f * sin(t * 0.08f); p.headY = 0.25f * sin(t * 0.05f);
+            }
+            case Cry -> {
+                // hands on the face, shaking
+                float s = sin(t * 1.9f);
+                p.bx = 0.15f + 0.03f * s;
+                p.headX = 0.4f + 0.05f * s;
+                p.rax = -2.15f; p.ray = -0.45f; p.raz = 0.2f;
+                p.lax = -2.15f; p.lay = 0.45f; p.laz = -0.2f;
+                p.lift = 0.15f * s;
+            }
+            case BringIt -> {
+                // "come here" with both hands
+                p.rax = -1.35f + 0.4f * wave(t * 0.6f); p.raz = 0.25f;
+                p.lax = -1.35f + 0.4f * wave(t * 0.6f + 1.2f); p.laz = -0.25f;
+                p.bx = -0.06f; p.headX = -0.12f;
+                p.headY = 0.1f * sin(t * 0.2f);
+            }
+            case Victory -> {
+                // arms up in a V, bouncing
+                float b = Math.abs(sin(t * 0.3f));
+                p.raz = 2.55f; p.laz = -2.55f; p.rax = -0.25f; p.lax = -0.25f;
+                p.bz = 0.08f * sin(t * 0.15f); p.hx = 0.6f * sin(t * 0.15f);
+                p.headX = -0.3f;
+                p.lift = 0.9f * b;
+            }
+            case Watch -> {
+                // look at the wrist, tap a foot
+                p.lax = -1.35f; p.lay = 0.6f; p.laz = 0.1f;
+                p.rax = 0.15f; p.raz = 0.5f;            // other hand on the hip
+                p.headX = 0.45f; p.headY = 0.2f;
+                p.rlx = -0.18f * Math.max(0f, sin(t * 0.8f));
             }
             case Swim -> {
                 float a = t * 0.4f;

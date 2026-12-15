@@ -1,6 +1,7 @@
 package dev.basehunter.modules.player;
 
 import dev.basehunter.event.EventHandler;
+import dev.basehunter.event.PacketEvent;
 import dev.basehunter.event.TickEvent;
 import dev.basehunter.hud.Notifications;
 import dev.basehunter.module.Category;
@@ -9,6 +10,7 @@ import dev.basehunter.settings.*;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.InventoryMenu;
@@ -32,11 +34,16 @@ public class InventorySort extends Module {
         .description("Press with a chest open to put in everything the chest already has.").defaultValue(GLFW.GLFW_KEY_G).build());
     private final Setting<Boolean> hotbar = sg.add(new BoolSetting.Builder().name("include-hotbar")
         .description("Also sort / quick-stack your hotbar.").defaultValue(false).build());
-    private final Setting<Integer> clicksPerTick = sg.add(new IntSetting.Builder().name("clicks-per-tick")
-        .description("Higher is faster. Some servers kick for too many clicks at once.").defaultValue(6).range(1, 100).build());
+    private final Setting<Integer> delay = sg.add(new IntSetting.Builder().name("move-delay")
+        .description("Ticks to wait between moves (20 ticks = 1 second). Higher = gentler on the server. 0 = as fast as possible.")
+        .defaultValue(2).range(0, 20).build());
+    private final Setting<Boolean> backOff = sg.add(new BoolSetting.Builder().name("stop-if-server-resets")
+        .description("If the server undoes the sort (resends your inventory), slow down, and stop after the second time instead of fighting it.")
+        .defaultValue(true).build());
 
     private List<Integer> sorting; // menu slot ids being sorted, null when idle
-    private int containerId;
+    private int containerId, wait, steps, resets;
+    private volatile boolean resetSeen;
 
     public InventorySort() {
         super(Category.Player, "inventory-sort", "Sort any inventory with one key (R) and quick-stack into chests (G).");
@@ -53,11 +60,25 @@ public class InventorySort extends Module {
 
         if (sorting != null) {
             if (menu.containerId != containerId) { sorting = null; return; }
-            for (int i = 0; i < clicksPerTick.get(); ) {
-                int[] clicks = nextStep(menu, sorting);
-                if (clicks == null) { sorting = null; break; }
-                for (int slot : clicks) { click(menu, slot, ContainerInput.PICKUP); i++; }
+            if (resetSeen) {
+                resetSeen = false;
+                if (backOff.get() && ++resets >= 2) {
+                    sorting = null;
+                    Notifications.push("Sort", "The server keeps resetting your inventory, so the sort stopped.", Notifications.Kind.WARN);
+                    return;
+                }
+                wait = Math.max(wait, 20); // give the server a second to settle, then carry on from what it says is there
             }
+            if (wait > 0) { wait--; return; }
+            if (!menu.getCarried().isEmpty()) return; // wait for the cursor to come back empty
+            // one move per step: every move is 2-3 clicks that end with nothing on the cursor
+            int moves = delay.get() == 0 ? 8 : 1;
+            for (int m = 0; m < moves; m++) {
+                int[] clicks = nextStep(menu, sorting);
+                if (clicks == null || ++steps > sorting.size() * 4) { sorting = null; break; }
+                for (int slot : clicks) click(menu, slot, ContainerInput.PICKUP);
+            }
+            wait = delay.get();
             return;
         }
         if (sortPressed) startSort(menu);
@@ -79,6 +100,8 @@ public class InventorySort extends Module {
         }
         sorting = slots;
         containerId = menu.containerId;
+        wait = steps = resets = 0;
+        resetSeen = false;
     }
 
     /** Moves every stack you carry that the open container already holds into it. Returns how many stacks moved. */
@@ -99,6 +122,12 @@ public class InventorySort extends Module {
         }
         if (moved > 0) Notifications.push("Quick stack", moved + " stack" + (moved == 1 ? "" : "s") + " moved", Notifications.Kind.INFO);
         return moved;
+    }
+
+    /** The server sends the whole inventory when it disagrees with a click (or a plugin rejects it). */
+    @EventHandler
+    private void onReceive(PacketEvent.Receive e) {
+        if (sorting != null && e.packet instanceof ClientboundContainerSetContentPacket p && p.containerId() == containerId) resetSeen = true;
     }
 
     private void click(AbstractContainerMenu menu, int slot, ContainerInput type) {

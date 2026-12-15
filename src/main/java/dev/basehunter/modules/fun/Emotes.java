@@ -24,7 +24,10 @@ public class Emotes extends Module {
         Salute("Salute", null), Facepalm("Facepalm", null), Shrug("Shrug", null), Swim("Air Swim", null),
         // page 2
         Bow("Bow", null), Flex("Flex", null), Robot("Robot", null), Point("Point", null),
-        Laugh("Laugh", null), FistPump("Fist Pump", null), Kick("Kick Dance", null), Rain("Make It Rain", null);
+        Laugh("Laugh", null), FistPump("Fist Pump", null), Kick("Kick Dance", null), Rain("Make It Rain", null),
+        // PvP taunts (added at the end so shared emote ids stay the same)
+        CrouchSpam("Crouch Spam", null), LTaunt("L", null), GG("GG", null), Sit("Sit", null),
+        Cry("Cry", null), BringIt("Bring It", null), Victory("Victory", null), Watch("Check Watch", null);
         public static final int PAGE = 16;
         public final String title, note;
         Emote(String t, String n) { title = t; note = n; }
@@ -43,6 +46,11 @@ public class Emotes extends Module {
         .description("Let other Base Hunter players see your emotes (works on any server, normal players see nothing).").defaultValue(true).build());
     private final Setting<Boolean> showOthers = sg.add(new BoolSetting.Builder().name("show-others")
         .description("Animate other Base Hunter players when they emote.").defaultValue(true).build());
+    private final Setting<Boolean> sync = sg.add(new BoolSetting.Builder().name("sync-emotes")
+        .description("Everyone doing the same emote moves in time together (you and other Base Hunter players).").defaultValue(true).build());
+    public final KeybindSetting joinKey = sg.add(new KeybindSetting.Builder().name("join-key")
+        .description("Join in: do the same emote as the nearest player emoting near you (within 12 blocks), in sync with them.")
+        .defaultValue(org.lwjgl.glfw.GLFW.GLFW_KEY_J).build());
     private final Setting<Boolean> sounds = sg.add(new BoolSetting.Builder().name("sounds")
         .description("Emote sounds and dance beats. Only you hear them.").defaultValue(true).build());
     private final Setting<Integer> comboSeconds = sg.add(new IntSetting.Builder().name("combo-seconds")
@@ -51,6 +59,10 @@ public class Emotes extends Module {
         .description("Crouches per second while twerking.").defaultValue(5).range(1, 10).build());
 
     private Emote playing;
+    private static boolean twerkDown;
+    private boolean twerkInFreecam;
+    /** True while twerk wants you crouched right now (freecam passes this to the server instead of the shift key). */
+    public static boolean twerkCrouch() { Emotes em = get(); return em != null && em.playing == Emote.Twerk && twerkDown; }
     private final java.util.ArrayDeque<Emote> combo = new java.util.ArrayDeque<>();
     private int ticks;
     private CameraType oldCamera;
@@ -90,7 +102,7 @@ public class Emotes extends Module {
         startZ = mc.player.getZ();
         EmoteSync.send(e);
         if (sounds.get()) EmoteSounds.start(e);
-        if (thirdPerson.get() && oldCamera == null) {
+        if (thirdPerson.get() && oldCamera == null && !dev.basehunter.modules.render.Freecam.on()) {
             oldCamera = mc.options.getCameraType();
             // twerk is watched from behind, everything else from the front
             mc.options.setCameraType(e == Emote.Twerk ? CameraType.THIRD_PERSON_BACK : CameraType.THIRD_PERSON_FRONT);
@@ -111,6 +123,7 @@ public class Emotes extends Module {
     }
 
     private void releaseSneak() {
+        twerkDown = false;
         mc.options.keyShift.setDown(false);
         net.minecraft.client.KeyMapping.setAll(); // back to whatever you're physically holding
     }
@@ -128,9 +141,11 @@ public class Emotes extends Module {
             mc.gui.setScreen(new EmoteWheelScreen(this, true));
             return;
         }
+        if (mc.gui.screen() == null && joinKey.pressed()) join();
         if (playing == null) return;
         ticks++;
-        boolean moved = Math.abs(mc.player.getX() - startX) + Math.abs(mc.player.getZ() - startZ) > 0.6 || mc.options.keyJump.isDown();
+        boolean freecam = dev.basehunter.modules.render.Freecam.on(); // keys fly the camera then, not you
+        boolean moved = Math.abs(mc.player.getX() - startX) + Math.abs(mc.player.getZ() - startZ) > 0.6 || (!freecam && mc.options.keyJump.isDown());
         if ((stopOnMove.get() && moved) || mc.player.isDeadOrDying()) { stop(); return; }
         if (comboRunning && ticks > comboSeconds.get() * 20) {
             Emote next = combo.poll();
@@ -148,9 +163,29 @@ public class Emotes extends Module {
         if (sounds.get()) EmoteSounds.tick(playing, ticks);
         if (playing == Emote.Twerk) {
             int period = Math.max(2, Math.round(20f / twerkSpeed.get()));
-            mc.options.keyShift.setDown(ticks % period < period / 2);
+            twerkDown = ticks % period < period / 2;
+            boolean fc = dev.basehunter.modules.render.Freecam.on();
+            if (fc && !twerkInFreecam) { mc.options.keyShift.setDown(false); net.minecraft.client.KeyMapping.setAll(); } // free the shift key for the camera
+            twerkInFreecam = fc;
+            if (!fc) mc.options.keyShift.setDown(twerkDown);
         }
     }
+
+    /** Plays the emote of the nearest emoting player (sync lines it up with theirs). */
+    public boolean join() {
+        net.minecraft.world.entity.player.Player best = null;
+        for (var p : mc.level.players()) {
+            if (p == mc.player || EmoteSync.remote(p.getId()) == null || mc.player.distanceTo(p) > 12) continue;
+            if (best == null || mc.player.distanceTo(p) < mc.player.distanceTo(best)) best = p;
+        }
+        if (best == null) { dev.basehunter.hud.Notifications.push("Emotes", "Nobody near you is emoting.", dev.basehunter.hud.Notifications.Kind.INFO); return false; }
+        Emote e = EmoteSync.remote(best.getId());
+        play(e);
+        dev.basehunter.hud.Notifications.push("Emotes", "Joined " + best.getName().getString() + ": " + e.title, dev.basehunter.hud.Notifications.Kind.GOOD);
+        return true;
+    }
+
+    public static boolean syncOn() { Emotes em = get(); return em != null && em.sync.get(); }
 
     // ---- model animation (called from the PlayerModel mixin) ----
 

@@ -102,7 +102,7 @@ public class ShowcaseTest implements FabricClientGameTest {
                 if (!m.isActive()) m.toggle();
                 ((dev.basehunter.modules.player.InventorySort) m).startSort(mc.player.containerMenu);
             });
-            ctx.waitTicks(20);
+            ctx.waitTicks(60);
             String sorted = ctx.computeOnClient(mc -> {
                 StringBuilder sb = new StringBuilder();
                 for (int i = 9; i <= 14; i++) {

@@ -38,11 +38,13 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
 - **Emotes**: hold **B** for the emote wheel, point at one and let go (tap B to stop). Twerk is real crouching, so
   everyone sees it. Other Base Hunter players see all your emotes on any server: the emote is sent through an unused
   bit of the skin-layer settings the server already shares, so normal players see nothing odd. Also `.emote <name>` / `.emote stop`.
-  24 emotes over two wheel pages (scroll, Tab or right-click to switch). Shift+click several to build a combo, then let go
+  32 emotes over two wheel pages, including PvP taunts (crouch spam, L, GG, sit, cry, bring it, victory, check watch) (scroll, Tab or right-click to switch). Shift+click several to build a combo, then let go
   to play them in a row (`combo-seconds` each), or `.emote combo wave dab floss`. Dances have a beat and some emotes have
   sounds; only you hear them (`sounds`).
+  **Sync:** everyone doing the same emote moves in time (`sync-emotes`), and **J** (`join-key`) joins the nearest player emoting, in sync.
 - **Inventory sort**: press **R** in any inventory to sort it (chests, shulkers and your own inventory), **G** with a chest
-  open to quick-stack everything the chest already has. Uses normal clicks at `clicks-per-tick`.
+  open to quick-stack everything the chest already has. Uses normal clicks, one move every `move-delay` ticks, waits
+  for the cursor to come back empty, and if the server resets your inventory it slows down and then stops instead of fighting it.
 - **Waypoints** show as light beams with the name and distance on screen, and point from the screen edge when behind you.
 - **Elytra HUD**: durability, flight time left (counts Unbreaking), rockets, speed and height, with a warning before it breaks.
 - **Mace** (Combat): everything for mace PvP.
@@ -57,7 +59,11 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
     - **Auto** (default): the full combo for you: rockets up into the sky, swaps to the chestplate and drops while turning to
       lock onto the target, swaps the elytra back on and rockets down at them, then right before impact swaps to the
       chestplate, pulls out the mace and hits. Then it goes again (`repeat`). `fly-height` sets how far above the
-      target it flies before coming down (10–300 blocks); `smoothness` sets how smooth the camera turns are.
+      target it flies before coming down (10–300 blocks); `smoothness` sets how smooth the camera turns are;
+      `mace-draw-distance` pulls the mace out that many blocks early so it's already in hand.
+    - **Wind Burst combo** (Auto, `wind-burst-combo`): with a Wind Burst mace the smash launches you back up, so it goes
+      straight back down at them (elytra + rocket if they moved, or just falls on them) and repeats until they're dead.
+      `return-speed` (1–10) sets how fast it flies back to them; `max-combo` caps hits in a row before it climbs again.
     - Needs an elytra and a chestplate (one worn, one in your inventory) and a mace in your hotbar; Auto also needs rockets.
     - The Mace HUD shows what it's doing or what's missing.
   - **Wind charge jump**: on the ground next to a target, fires a wind charge at your feet to launch up for a smash.

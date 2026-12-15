@@ -5,6 +5,6 @@
   "name": "Base Hunter tests",
   "environment": "client",
   "entrypoints": {
-    "fabric-client-gametest": ["dev.basehunter.test.MaceTest", "dev.basehunter.test.HiddenBasesTest", "dev.basehunter.test.EmoteTest", "dev.basehunter.test.ShowcaseTest"]
+    "fabric-client-gametest": ["dev.basehunter.test.MaceTest", "dev.basehunter.test.FreecamEmoteTest", "dev.basehunter.test.HiddenBasesTest", "dev.basehunter.test.EmoteTest", "dev.basehunter.test.ShowcaseTest"]
   }
 }

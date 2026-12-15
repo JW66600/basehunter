@@ -46,7 +46,7 @@ import net.minecraft.world.phys.Vec3;
  * Camera turns happen every frame (smooth), not once per tick. The server works out the real damage.
  */
 public class Mace extends Module {
-    public enum Phase { Idle, Takeoff, Climb, Approach, Dive, Strike, Recover }
+    public enum Phase { Idle, Takeoff, Climb, Approach, Dive, Strike, Bounce, Recover }
     public enum EMode { Assist, Auto }
 
     private final SettingGroup sgAuto = settings.getDefaultGroup();
@@ -81,6 +81,18 @@ public class Mace extends Module {
         .description("Assist: only pull when the target is within this many degrees of where you look.").defaultValue(70).range(10, 180).visible(() -> eMode.get() == EMode.Assist).build());
     private final Setting<Double> swapDistance = sgEly.add(new DoubleSetting.Builder().name("swap-distance")
         .description("Swap the elytra for the chestplate this close to the target (blocks).").defaultValue(7).range(3, 20).build());
+    private final Setting<Integer> maceDraw = sgEly.add(new IntSetting.Builder().name("mace-draw-distance")
+        .description("Pull the mace out this many blocks before you reach the target, so it's already in your hand for the hit. 0 = only at the hit.")
+        .defaultValue(20).range(0, 80).build());
+    private final Setting<Boolean> windCombo = sgEly.add(new BoolSetting.Builder().name("wind-burst-combo")
+        .description("Auto: with a Wind Burst mace the smash launches you back up, so it goes right back down at them (elytra if they moved, or just falls on them) instead of climbing all the way up again. Repeats until they're dead.")
+        .defaultValue(true).visible(() -> eMode.get() == EMode.Auto).build());
+    private final Setting<Double> returnSpeed = sgEly.add(new DoubleSetting.Builder().name("return-speed")
+        .description("Wind Burst combo: how fast it flies back to them. Higher = leaves the launch earlier, turns faster and rockets more on the way back. 1 = slow and floaty, 10 = straight back.")
+        .defaultValue(5).range(1, 10).visible(() -> eMode.get() == EMode.Auto && windCombo.get()).build());
+    private final Setting<Integer> maxCombo = sgEly.add(new IntSetting.Builder().name("max-combo")
+        .description("Wind Burst combo: most hits in a row before it climbs all the way up again. 0 = no limit.")
+        .defaultValue(0).range(0, 20).visible(() -> eMode.get() == EMode.Auto && windCombo.get()).build());
     private final Setting<Boolean> reEquip = sgEly.add(new BoolSetting.Builder().name("re-equip-elytra")
         .description("Put the elytra back on after the hit (or when you land).").defaultValue(true).build());
     private final Setting<Integer> height = sgEly.add(new IntSetting.Builder().name("fly-height")
@@ -105,6 +117,7 @@ public class Mace extends Module {
     private int rocketTimer, windTimer, swapBackSlot = -1, swapBackTicks, phaseTicks, strikeTicks;
     private boolean resending, swappedForDive;
     private String lastHit = "", status = "";
+    private int hits, combo, windAiming;
     private float[] want;          // camera target, applied smoothly every frame
     private double wantSpeed, wantMax;
     private long lastFrame;
@@ -119,6 +132,9 @@ public class Mace extends Module {
     public Phase phase() { return phase; }
     public LivingEntity target() { return target; }
     public String lastHit() { return lastHit; }
+    /** Elytra-mace hits landed since the module was turned on, and the current Wind Burst chain. */
+    public int hits() { return hits; }
+    public int combo() { return combo; }
     /** Why elytra mace is waiting, or what it's doing. Shown on the Mace HUD. */
     public String status() { return elytra.get() ? status : ""; }
     public boolean assist() { return eMode.get() == EMode.Assist; }
@@ -163,6 +179,7 @@ public class Mace extends Module {
             if (!s.is(Items.MACE)) continue;
             double score = smashBonus(f, level(s, Enchantments.DENSITY));
             score += level(s, Enchantments.BREACH) * 0.15 * armor * (f < 8 ? 1.5 : 0.6);
+            if (elytra.get() && eMode.get() == EMode.Auto && windCombo.get()) score += level(s, Enchantments.WIND_BURST) * 100;
             if (score > bestScore) { bestScore = score; best = i; }
         }
         return best;
@@ -239,9 +256,21 @@ public class Mace extends Module {
         }
         if (phase != Phase.Idle) { phase = Phase.Idle; target = null; }
 
-        LivingEntity near = nearest(reach.get() + 0.5, false);
-        if (autoSmash.get() && near != null && canSmash() && fall() >= minFall.get() && mc.player.getDeltaMovement().y < 0) strike(near, true);
-        if (windJump.get() && windTimer == 0 && mc.player.onGround() && nearest(windRange.get(), false) != null) windJump();
+        LivingEntity near = nearest(reach.get() + 2.5, false);
+        if (autoSmash.get() && near != null && canSmash() && fall() >= minFall.get() && mc.player.getDeltaMovement().y < 0) {
+            float[] a = angles(near.position().add(0, near.getBbHeight() * 0.5, 0));
+            aim(a[0], a[1], 16, 900); // smooth turn toward them as you fall
+            boolean landing = mc.player.getY() + mc.player.getDeltaMovement().y < near.getY() + 0.5;
+            if (mc.player.distanceTo(near) <= reach.get() && (SmoothAim.diff(a) < 25 || landing)) strike(near, false);
+        }
+        if (windJump.get()) {
+            if (windAiming > 0) {
+                // look down smoothly, then jump and fire the wind charge at your feet
+                aim(mc.player.getYRot(), 90, 18, 900);
+                if (mc.player.getXRot() > 75 || --windAiming == 0) { windAiming = 0; if (mc.player.onGround()) windJump(); }
+            } else if (windTimer == 0 && mc.player.onGround() && nearest(windRange.get(), false) != null
+                && findHotbar(st -> st.is(Items.WIND_CHARGE)) >= 0) windAiming = 10;
+        }
     }
 
     private LivingEntity nearest(double range, boolean forElytra) {
@@ -272,7 +301,6 @@ public class Mace extends Module {
         if (slot < 0) return;
         int old = mc.player.getInventory().getSelectedSlot();
         mc.player.getInventory().setSelectedSlot(slot);
-        mc.player.setXRot(90);
         mc.player.jumpFromGround();
         mc.gameMode.useItem(mc.player, InteractionHand.MAIN_HAND);
         mc.player.getInventory().setSelectedSlot(old);
@@ -376,6 +404,7 @@ public class Mace extends Module {
 
         if (p.isFallFlying()) {
             boolean diving = p.getDeltaMovement().y < -0.3 && p.getY() > target.getY();
+            if (diving) drawMace(dist);
             if (diving && dist <= swapAt() && off <= 35) {
                 equip(false); // glide ends, fall distance stays
                 swappedForDive = true;
@@ -450,7 +479,8 @@ public class Mace extends Module {
             }
             // 3. elytra back on, rocket straight down at them
             case Dive -> {
-                aim(at[0], at[1], 25, turn * 2);
+                double rs = combo > 0 ? returnSpeed.get() / 5 : 1;
+                aim(at[0], at[1], 25 * rs, turn * 2 * rs);
                 if (!p.isFallFlying()) {
                     setStatus("Elytra on: rocketing down");
                     if (!wearingElytra()) { if (!equip(true)) { setStatus("No elytra (worn or in your inventory)."); setPhase(Phase.Strike); } return; }
@@ -458,8 +488,15 @@ public class Mace extends Module {
                     if (phaseTicks > 10) { setPhase(Phase.Strike); strikeTicks = 0; } // couldn't glide: fall onto them
                     return;
                 }
-                if (rocketTimer == 0 && p.getDeltaMovement().y > -1.2 && above > 8) { rocketTimer = 0; rocket(); }
+                if (combo > 0) {
+                    // back to them after a Wind Burst: rockets more often the higher return-speed is (none at 1-3)
+                    if (returnSpeed.get() >= 4 && rocketTimer == 0 && dist > swapAt() + 4) {
+                        rocket();
+                        rocketTimer = (int) Math.max(4, rocketDelay.get() * 4 / returnSpeed.get());
+                    }
+                } else if (rocketTimer == 0 && p.getDeltaMovement().y > -1.2 && above > 8) rocket();
                 setStatus(String.format("Diving: %.0f blocks, fall %.0f", dist, fall()));
+                drawMace(dist);
                 // 4. right before impact: chestplate on, mace out
                 if (dist <= swapAt() || above < 4) { equip(false); setPhase(Phase.Strike); strikeTicks = 0; }
                 else if (above < -2 || phaseTicks > 120) setPhase(Phase.Climb); // overshot
@@ -474,20 +511,46 @@ public class Mace extends Module {
                 // camera was already locked on during the dive: no snap, just hit once it's on them
                 if (canSmash() && dist <= reach.get() && (SmoothAim.diff(at) < 30 || strikeTicks > 6)) {
                     strike(target, false);
-                    lastHit = String.format("ely mace %.1f blocks → ~%.0f dmg", fall(), predicted(p.getMainHandItem()));
-                    setPhase(Phase.Recover);
+                    hits++;
+                    lastHit = String.format("ely mace %.1f blocks → ~%.0f dmg", fall(), predicted(p.getMainHandItem()))
+                        + (combo > 0 ? " (combo " + (combo + 1) + ")" : "");
+                    if (windCombo.get() && level(p.getMainHandItem(), Enchantments.WIND_BURST) > 0 && (maxCombo.get() == 0 || combo + 1 < maxCombo.get())) { combo++; setPhase(Phase.Bounce); }
+                    else { combo = 0; setPhase(Phase.Recover); }
                 } else if (p.onGround() || strikeTicks > 40 || (strikeTicks > 3 && p.getY() < tp.y - 1)) {
                     setStatus("Missed: going again.");
                     setPhase(Phase.Recover);
                 }
             }
+            // Wind Burst launched us up: go straight back down at them
+            case Bounce -> {
+                setStatus("Wind burst combo x" + combo + ": going right back");
+                if (wearingElytra()) equip(false);
+                double rs = returnSpeed.get() / 5;
+                aim(at[0], at[1], 14 * rs, turn * rs);
+                int mace = bestMace(target);
+                if (mace >= 0) p.getInventory().setSelectedSlot(mace);
+                if (phaseTicks < 3) return;
+                if (p.onGround() && phaseTicks > 6) { combo = 0; setPhase(Phase.Recover); return; } // no launch
+                // leave the launch: 10 = while still rising a bit, 5 = at the top, 1 = after falling for a moment
+                if (p.getDeltaMovement().y > (returnSpeed.get() - 5) * 0.08) return;
+                if (dist <= swapAt() + 3) { setPhase(Phase.Strike); strikeTicks = 0; } // right above them: fall on them
+                else setPhase(Phase.Dive); // they moved: elytra + rocket back to them
+            }
             case Recover -> {
+                combo = 0;
                 if (phaseTicks == 1) equip(true); // elytra back on before landing
                 if (!loop.get()) { target = null; setPhase(Phase.Idle); elytra.set(false); return; }
                 if (phaseTicks > 3) setPhase(Phase.Takeoff);
             }
             default -> {}
         }
+    }
+
+    /** Mace in hand early, once within mace-draw-distance (rockets still work: they swap and come back). */
+    private void drawMace(double dist) {
+        if (maceDraw.get() <= 0 || dist > maceDraw.get()) return;
+        int mace = bestMace(target);
+        if (mace >= 0 && mc.player.getInventory().getSelectedSlot() != mace) mc.player.getInventory().setSelectedSlot(mace);
     }
 
     private void startGlide() {
