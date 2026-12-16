@@ -15,6 +15,11 @@ public class Freecam extends Module {
 
     private final SettingGroup sgGeneral = settings.getDefaultGroup();
     private final Setting<Double> speed = sgGeneral.add(new DoubleSetting.Builder().name("speed").description("Blocks per tick. Hold sprint for 3x.").defaultValue(1).min(0.1).sliderMax(5).build());
+    private final SettingGroup sgMark = settings.createGroup("Base Marking");
+    private final Setting<Boolean> markBases = sgMark.add(new BoolSetting.Builder().name("mark-bases")
+        .description("Look at a find: left click = good base, middle click = destroyed, right click = not a base.").defaultValue(true).build());
+    private final Setting<Integer> markRange = sgMark.add(new IntSetting.Builder().name("mark-range").description("Blocks.")
+        .defaultValue(1500).range(32, 5000).visible(markBases::get).build());
     private final Setting<Boolean> toggleOnDamage = sgGeneral.add(new BoolSetting.Builder().name("disable-on-damage").description("Snaps back when you get hurt.").defaultValue(true).build());
 
     public Vec3 pos = Vec3.ZERO, prevPos = Vec3.ZERO;
@@ -23,6 +28,14 @@ public class Freecam extends Module {
     public Freecam() {
         super(Category.Render, "freecam", "Fly the camera around freely while your player stays still.");
         INSTANCE = this;
+    }
+
+    public boolean markBases() { return markBases.get(); }
+    public int markRange() { return markRange.get(); }
+
+    @EventHandler
+    private void onRender(dev.basehunter.event.Render3DEvent event) {
+        dev.basehunter.modules.base.BaseMarking.render(event);
     }
 
     public static boolean on() { return INSTANCE != null && INSTANCE.isActive(); }

@@ -12,6 +12,7 @@ import dev.basehunter.renderer.Dir;
 import dev.basehunter.renderer.RenderUtils;
 import dev.basehunter.renderer.ShapeMode;
 import dev.basehunter.settings.*;
+import dev.basehunter.util.BaseMarks;
 import dev.basehunter.util.ChatUtils;
 import dev.basehunter.util.Color;
 import dev.basehunter.util.Dims;
@@ -90,6 +91,10 @@ public class BaseFinder extends Module {
         .description("Finds within this many chunks of each other count as the same base.").defaultValue(6).min(0).sliderMax(32).build());
     private final Setting<Boolean> updateFinds = sgDetect.add(new BoolSetting.Builder().name("update-finds")
         .description("When more of a base loads in, update its score, centre and waypoint.").defaultValue(true).build());
+    private final Setting<Boolean> learn = sgDetect.add(new BoolSetting.Builder().name("learn-from-marks")
+        .description("Blocks that keep showing up in finds you marked 'not a base' count for less.").defaultValue(true).build());
+    private final Setting<Boolean> respectMarks = sgDetect.add(new BoolSetting.Builder().name("hide-not-a-base")
+        .description("Never report a spot again once you marked it 'not a base'.").defaultValue(true).build());
     private final Setting<Integer> growthAlert = sgDetect.add(new IntSetting.Builder().name("growth-alert-percent")
         .description("Alert again when a known base's score grows by this much.").defaultValue(60).range(10, 500).visible(updateFinds::get).build());
 
@@ -130,6 +135,20 @@ public class BaseFinder extends Module {
     private final Setting<Integer> tunnelLength = sgTraces.add(new IntSetting.Builder().name("tunnel-min-length").defaultValue(10).range(5, 40).visible(tunnelTrace::get).build());
     private final Setting<Integer> tunnelWeight = sgTraces.add(new IntSetting.Builder().name("tunnel-weight")
         .description("Max score a chunk gets from tunnels. Kept low so a lone travel tunnel isn't a base, but a tunnel network is.").defaultValue(20).range(0, 100).visible(tunnelTrace::get).build());
+    private final Setting<Boolean> skyTrace = sgTraces.add(new BoolSetting.Builder().name("sky-builds")
+        .description("Anything built above the highest natural terrain (overworld).").defaultValue(true).build());
+    private final Setting<Integer> skyY = sgTraces.add(new IntSetting.Builder().name("sky-build-y").description("Blocks at or above this Y count. Natural terrain tops out around 260.")
+        .defaultValue(270).range(200, 319).visible(skyTrace::get).build());
+    private final Setting<Integer> skyWeight = sgTraces.add(new IntSetting.Builder().name("sky-build-weight").defaultValue(40).range(0, 100).visible(skyTrace::get).build());
+    private final Setting<Boolean> bedrockTrace = sgTraces.add(new BoolSetting.Builder().name("placed-bedrock")
+        .description("Bedrock where it can't generate (above the bottom floor, below the nether roof).").defaultValue(true).build());
+    private final Setting<Integer> bedrockWeight = sgTraces.add(new IntSetting.Builder().name("bedrock-weight").defaultValue(60).range(0, 100).visible(bedrockTrace::get).build());
+    private final Setting<Boolean> portalTrace = sgTraces.add(new BoolSetting.Builder().name("lit-portals")
+        .description("Lit nether portals. Ruined portals generate unlit, so a lit one was made or lit by a player.").defaultValue(true).build());
+    private final Setting<Integer> portalWeight = sgTraces.add(new IntSetting.Builder().name("lit-portal-weight").defaultValue(45).range(0, 100).visible(portalTrace::get).build());
+    private final Setting<Boolean> bubbleTrace = sgTraces.add(new BoolSetting.Builder().name("bubble-elevators")
+        .description("Upward bubble columns (soul sand under water): item and player elevators.").defaultValue(true).build());
+    private final Setting<Integer> bubbleWeight = sgTraces.add(new IntSetting.Builder().name("bubble-weight").defaultValue(45).range(0, 100).visible(bubbleTrace::get).build());
     private final Setting<Boolean> activityTrace = sgTraces.add(new BoolSetting.Builder().name("recent-activity")
         .description("Blocks removed since the server last loaded the chunk (read from its block palette): someone was here recently.").defaultValue(true).build());
     private final Setting<Integer> activityWeight = sgTraces.add(new IntSetting.Builder().name("activity-weight").defaultValue(20).range(0, 100).visible(activityTrace::get).build());
@@ -172,6 +191,10 @@ public class BaseFinder extends Module {
     private final Setting<List<Block>> lowBlocks = sgBlocks.add(new BlockListSetting.Builder().name("low-value-blocks")
         .description("Blocks that also show up in villages and structures. Only matter in bulk.").defaultValue(defaultLow()).build());
     private final Setting<Integer> lowWeight = sgBlocks.add(new IntSetting.Builder().name("low-weight").defaultValue(1).min(0).sliderMax(10).build());
+    private final Setting<List<Block>> certainBlocks = sgBlocks.add(new BlockListSetting.Builder().name("certain-blocks")
+        .description("Blocks that can never generate. Enough of them in one chunk is a find on its own, whatever the score.").defaultValue(defaultCertain()).build());
+    private final Setting<Integer> certainCount = sgBlocks.add(new IntSetting.Builder().name("certain-count")
+        .description("How many certain blocks in one chunk make it a find. 1 also catches dropped shulkers on highways.").defaultValue(2).range(1, 20).build());
 
     // ---- Entities ----
     private final Setting<Set<EntityType<?>>> entities = sgEntities.add(new EntityTypeListSetting.Builder().name("entities")
@@ -192,6 +215,13 @@ public class BaseFinder extends Module {
         .description("Boats and minecarts with chests away from mineshafts: mobile storage.").defaultValue(10).min(0).sliderMax(40).build());
     private final Setting<Integer> armorStandWeight = sgEntities.add(new IntSetting.Builder().name("dressed-armor-stand-weight")
         .description("Armor stands wearing armor or holding items.").defaultValue(10).min(0).sliderMax(40).build());
+    private final Setting<Integer> frameWeight = sgEntities.add(new IntSetting.Builder().name("item-frame-weight")
+        .description("Item frames outside the End. Outside end cities they never generate.").defaultValue(40).min(0).sliderMax(80).build());
+    private final Setting<Integer> boatWeight = sgEntities.add(new IntSetting.Builder().name("boat-weight")
+        .description("Any boat. Boats never spawn on their own.").defaultValue(6).min(0).sliderMax(40).build());
+    private final Setting<Integer> herdSize = sgEntities.add(new IntSetting.Builder().name("animal-pen-size")
+        .description("This many farm animals in one chunk counts as an animal pen.").defaultValue(12).range(4, 60).build());
+    private final Setting<Integer> herdWeight = sgEntities.add(new IntSetting.Builder().name("animal-pen-weight").defaultValue(45).min(0).sliderMax(80).build());
     private final Setting<Integer> entityScanDelay = sgEntities.add(new IntSetting.Builder().name("scan-delay").description("Ticks between entity scans.").defaultValue(20).min(1).sliderMax(100).build());
 
     // ---- Alerts ----
@@ -270,6 +300,7 @@ public class BaseFinder extends Module {
         int rot; long rotX, rotY, rotZ;
         int tunnels, tunnelCells; long tunX, tunY, tunZ, tunLen;
         int placedSp, activeSp, litSp; long spX, spY, spZ; int spN;
+        int sky, bedrock, portal, bubble; long exX, exY, exZ; int exN; // sky builds / placed bedrock / lit portals / elevators
         ChunkForensics.Result forensics;
         long[] trace = new long[16];
         int tn;
@@ -296,7 +327,8 @@ public class BaseFinder extends Module {
     private final class Acc {
         double score, wx, wy, wz, w, blockPoints;
         final double[] cat = new double[CATS];
-        double roofPts, signPts, entityPts, rotPts, tunnelPts, spawnerPts, activityPts;
+        double roofPts, signPts, entityPts, rotPts, tunnelPts, spawnerPts, activityPts, extraPts, certainPts;
+        int sky, bedrock, portal, bubble, certainChunks, frames, boats, pens;
         final Map<Block, Integer> counts = new HashMap<>();
         final Set<Block> removed = new HashSet<>();
         int signs, roof, filtered, rot, tunnels, placedSp, activeSp, litSp, minedOres, villagers, pearls;
@@ -315,6 +347,7 @@ public class BaseFinder extends Module {
     private final Map<Block, Integer> weights = new HashMap<>();
     private final Map<Block, Integer> cats = new HashMap<>();
     private final Set<Block> interest = new HashSet<>();
+    private final Set<Block> certain = new HashSet<>();
     private final ConcurrentLinkedQueue<Long> queue = new ConcurrentLinkedQueue<>();
     private final Set<Long> queued = ConcurrentHashMap.newKeySet();
     private final Map<Long, Long> rescanAt = new ConcurrentHashMap<>();
@@ -382,6 +415,9 @@ public class BaseFinder extends Module {
         for (Block b : lowBlocks.get()) weights.put(b, lowWeight.get());
         for (Block b : mediumBlocks.get()) weights.put(b, mediumWeight.get());
         for (Block b : highBlocks.get()) weights.put(b, highWeight.get());
+        certain.clear();
+        certain.addAll(certainBlocks.get());
+        for (Block b : certain) weights.putIfAbsent(b, highWeight.get());
         for (Block b : weights.keySet()) cats.put(b, category(b));
         interest.addAll(weights.keySet());
         interest.addAll(SIGNATURES.keySet());
@@ -441,6 +477,7 @@ public class BaseFinder extends Module {
     @EventHandler
     private void onTick(TickEvent.Post event) {
         if (mc.level == null || mc.player == null) return;
+        FindStore.ensureLoaded();
         ticks++;
         String dim = Dims.name(mc.level);
         if (!dim.equals(infoDim)) { infoDim = dim; clearScan(); onActivate(); }
@@ -516,8 +553,9 @@ public class BaseFinder extends Module {
         FindStore.chunksScanned++;
         if (Math.hypot(pos.getMiddleBlockX(), pos.getMiddleBlockZ()) < minSpawnDistance.get()) { infos.remove(key); return false; }
 
-        boolean nether = Dims.isNether(mc.level), end = Dims.isEnd(mc.level);
+        boolean nether = Dims.isNether(mc.level), end = Dims.isEnd(mc.level), overworld = !nether && !end;
         ChunkInfo ci = new ChunkInfo();
+        int minY = mc.level.getMinY();
         LevelChunkSection[] sections = chunk.getSections();
         int bx = pos.getMinBlockX(), bz = pos.getMinBlockZ();
 
@@ -526,7 +564,18 @@ public class BaseFinder extends Module {
             if (section == null || section.hasOnlyAir()) continue;
             int by = chunk.getSectionYFromSectionIndex(i) << 4;
             boolean roof = nether && by >= 128;
-            if (!roof && !section.maybeHas(s -> interest.contains(s.getBlock()) || rotated(s))) continue;
+            boolean sky = overworld && skyTrace.get() && by + 15 >= skyY.get();
+            // Bedrock outside its natural layers: overworld above the bottom section, nether between floor and roof sections.
+            if (bedrockTrace.get() && !end && section.maybeHas(s -> s.is(Blocks.BEDROCK))) {
+                for (int y = 0; y < 16; y++) {
+                    int wy = by + y;
+                    boolean naturalLayer = nether ? wy < 5 || wy >= 123 && wy <= 127 : wy < minY + 5;
+                    if (naturalLayer) continue;
+                    for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++)
+                        if (section.getBlockState(x, y, z).is(Blocks.BEDROCK)) { ci.bedrock++; extra(ci, bx + x, wy, bz + z); }
+                }
+            }
+            if (!roof && !sky && !section.maybeHas(s -> interest.contains(s.getBlock()) || rotated(s) || special(s))) continue;
 
             for (int y = 0; y < 16; y++) for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
                 BlockState state = section.getBlockState(x, y, z);
@@ -535,6 +584,11 @@ public class BaseFinder extends Module {
                 int wx = bx + x, wy = by + y, wz = bz + z;
                 if (roof && block != Blocks.BEDROCK) {
                     ci.roof++; ci.roofX += wx; ci.roofY += wy; ci.roofZ += wz;
+                }
+                if (sky && wy >= skyY.get()) { ci.sky++; extra(ci, wx, wy, wz); }
+                if (portalTrace.get() && block == Blocks.NETHER_PORTAL) { ci.portal++; extra(ci, wx, wy, wz); }
+                else if (bubbleTrace.get() && block == Blocks.BUBBLE_COLUMN && !state.getValue(net.minecraft.world.level.block.BubbleColumnBlock.DRAG_DOWN)) {
+                    ci.bubble++; extra(ci, wx, wy, wz);
                 }
                 if (rotated(state)) {
                     ci.rot++; ci.rotX += wx; ci.rotY += wy; ci.rotZ += wz;
@@ -568,13 +622,22 @@ public class BaseFinder extends Module {
         ci.forensics = activityTrace.get() ? forensics.get(key) : null;
 
         boolean any = ci.n > 0 || ci.structs != 0 || ci.signs > 0 || ci.roof > 0 || ci.rot > 0 || ci.tunnels > 0
-            || ci.placedSp + ci.activeSp > 0 || ci.forensics != null;
+            || ci.placedSp + ci.activeSp > 0 || ci.forensics != null || ci.exN > 0;
         if (any) infos.put(key, ci);
         else if (infos.remove(key) != null) return true;
         return any;
     }
 
     // ---- Player traces ----
+
+    private boolean special(BlockState s) {
+        return portalTrace.get() && s.is(Blocks.NETHER_PORTAL) || bubbleTrace.get() && s.is(Blocks.BUBBLE_COLUMN);
+    }
+
+    private static void extra(ChunkInfo ci, int x, int y, int z) {
+        ci.exX += x; ci.exY += y; ci.exZ += z; ci.exN++;
+        ci.addTrace(BlockPos.asLong(x, y, z));
+    }
 
     private boolean rotated(BlockState s) {
         if (!rotatedTrace.get()) return false;
@@ -704,8 +767,11 @@ public class BaseFinder extends Module {
         return false;
     }
 
+    private final Map<Long, Integer> herd = new HashMap<>();
+
     private void scanEntities() {
         entityScores.clear();
+        herd.clear();
         for (Entity e : mc.level.entitiesForRendering()) {
             if (dev.basehunter.util.FakeEntities.is(e) || e == mc.player || e instanceof net.minecraft.world.entity.player.Player) continue;
             int w = 0;
@@ -721,6 +787,14 @@ public class BaseFinder extends Module {
                 for (var slot : net.minecraft.world.entity.EquipmentSlot.values()) if (!as.getItemBySlot(slot).isEmpty()) { dressed = true; break; }
                 if (dressed) w += armorStandWeight.get();
             }
+            boolean frame = e instanceof net.minecraft.world.entity.decoration.ItemFrame f2 && !Dims.isEnd(mc.level)
+                && !f2.getItem().is(net.minecraft.world.item.Items.ELYTRA);
+            boolean boat = e instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+            if (frame) w += frameWeight.get();
+            if (boat) w += boatWeight.get();
+            if (e instanceof net.minecraft.world.entity.animal.Animal && !(e instanceof TamableAnimal) && herdWeight.get() > 0) {
+                herd.merge(e.chunkPosition().pack(), 1, Integer::sum);
+            }
             boolean traded = e instanceof Villager v && v.getVillagerData().level() > 1;
             boolean pearl = e instanceof ThrownEnderpearl && e.getDeltaMovement().lengthSqr() < 0.0025;
             if (traded) w += villagerWeight.get();
@@ -728,10 +802,36 @@ public class BaseFinder extends Module {
             if (w == 0) continue;
             ChunkPos cp = e.chunkPosition();
             if (Math.hypot(cp.getMiddleBlockX(), cp.getMiddleBlockZ()) < minSpawnDistance.get()) continue;
-            double[] d = entityScores.computeIfAbsent(cp.pack(), k -> new double[6]);
+            double[] d = entityScores.computeIfAbsent(cp.pack(), k -> new double[9]);
             d[0] += w; d[1] += e.getX() * w; d[2] += e.getY() * w; d[3] += e.getZ() * w;
             if (traded) d[4]++;
             if (pearl) d[5]++;
+            if (frame) d[6]++;
+            if (boat) d[7]++;
+        }
+        // Animal pens: lots of farm animals packed into one chunk.
+        // Pens often straddle chunk borders, so count every 2x2 chunk window and credit its fullest chunk.
+        Set<Long> pens = new HashSet<>();
+        for (long k0 : herd.keySet()) {
+            int x0 = ChunkPos.getX(k0), z0 = ChunkPos.getZ(k0);
+            for (int ox = -1; ox <= 0; ox++) for (int oz = -1; oz <= 0; oz++) {
+                int total = 0, best = 0; long bestK = k0;
+                for (int dx = 0; dx <= 1; dx++) for (int dz = 0; dz <= 1; dz++) {
+                    long kk = ChunkPos.pack(x0 + ox + dx, z0 + oz + dz);
+                    int n = herd.getOrDefault(kk, 0);
+                    total += n;
+                    if (n > best) { best = n; bestK = kk; }
+                }
+                if (total >= herdSize.get()) pens.add(bestK);
+            }
+        }
+        for (long k : pens) {
+            int cx = ChunkPos.getX(k), cz = ChunkPos.getZ(k);
+            if (Math.hypot((cx << 4) + 8, (cz << 4) + 8) < minSpawnDistance.get()) continue;
+            double w = herdWeight.get();
+            double[] d = entityScores.computeIfAbsent(k, kk -> new double[9]);
+            d[0] += w; d[1] += ((cx << 4) + 8) * w; d[2] += mc.player.getY() * w; d[3] += ((cz << 4) + 8) * w;
+            d[8]++;
         }
     }
 
@@ -781,13 +881,16 @@ public class BaseFinder extends Module {
             int mask = nearStructs(cx, cz);
             double keep = 1 - filterStrength.get() / 100.0;
             int sat = saturation.get();
-            int variety = 0;
+            int variety = 0, certainN = 0;
+            boolean learnOn = learn.get();
             for (var e : ci.counts.entrySet()) {
                 Integer w0 = weights.get(e.getKey());
                 if (w0 == null || w0 == 0) continue;
                 long[] c = e.getValue();
                 boolean nat = natural(e.getKey(), mask);
-                double w = nat ? w0 * keep : w0;
+                double pen = learnOn ? BaseMarks.penalty(e.getKey()) : 1;
+                if (!nat && pen > 0.5 && certain.contains(e.getKey())) certainN += (int) c[0];
+                double w = (nat ? w0 * keep : w0) * pen;
                 double pts = w * sat * (1 - Math.exp(-c[0] / (double) sat));
                 score += pts;
                 if (!nat && w0 >= mediumWeight.get()) variety++;
@@ -808,7 +911,17 @@ public class BaseFinder extends Module {
             double act = 0;
             ChunkForensics.Result fr = ci.forensics;
             if (fr != null) act = activityWeight.get() * (1 - Math.exp(-fr.removed().size() / 3.0)) + minedOreWeight.get() * (1 - Math.exp(-fr.removedOres().size() / 3.0));
-            score += vb + sp + rp + rot + tun + spw + act;
+            // Never-natural blocks: enough of them make the chunk a find by themselves (Trouser-Streak style).
+            double cert = certainN >= certainCount.get() ? threshold.get() : 0;
+            double ex = skyWeight.get() * (1 - Math.exp(-ci.sky / 4.0)) + bedrockWeight.get() * (1 - Math.exp(-ci.bedrock / 1.0))
+                + portalWeight.get() * (1 - Math.exp(-ci.portal / 2.0)) + bubbleWeight.get() * (1 - Math.exp(-ci.bubble / 4.0));
+            score += vb + sp + rp + rot + tun + spw + act + cert + ex;
+            if (acc != null) {
+                acc.certainPts += cert; acc.extraPts += ex;
+                if (cert > 0) acc.certainChunks++;
+                acc.sky += ci.sky; acc.bedrock += ci.bedrock; acc.portal += ci.portal; acc.bubble += ci.bubble;
+                if (ci.exN > 0 && ex > 0) acc.point(ci.exX / (double) ci.exN, ci.exY / (double) ci.exN, ci.exZ / (double) ci.exN, ex);
+            }
             if (acc != null) {
                 acc.rotPts += rot; acc.tunnelPts += tun; acc.spawnerPts += spw; acc.activityPts += act;
                 acc.rot += ci.rot; acc.tunnels += ci.tunnels; acc.placedSp += ci.placedSp; acc.activeSp += ci.activeSp; acc.litSp += ci.litSp;
@@ -832,6 +945,7 @@ public class BaseFinder extends Module {
             if (acc != null) {
                 acc.entityPts += ent[0]; acc.point(ent[1] / ent[0], ent[2] / ent[0], ent[3] / ent[0], ent[0]);
                 if (ent.length > 5) { acc.villagers += (int) ent[4]; acc.pearls += (int) ent[5]; }
+                if (ent.length > 8) { acc.frames += (int) ent[6]; acc.boats += (int) ent[7]; acc.pens += (int) ent[8]; }
             }
         }
         if (acc != null) acc.score += score;
@@ -902,6 +1016,8 @@ public class BaseFinder extends Module {
     private String baseType(Acc a) {
         double bp = Math.max(1, a.blockPoints);
         if (a.roofPts >= a.score * 0.4) return "roof base";
+        if (a.sky > 0 && a.extraPts >= a.score * 0.4) return "sky base";
+        if (a.bubble > 0 && a.extraPts >= a.score * 0.4) return "farm";
         if (a.spawnerPts >= a.score * 0.4 && (a.placedSp > 0 || a.litSp > 0)) return "spawner base";
         if (a.pearls > 0 && a.entityPts >= a.score * 0.3) return "stasis";
         if (a.rotPts >= a.score * 0.4) return "hidden base";
@@ -917,7 +1033,7 @@ public class BaseFinder extends Module {
         double c = 1 - Math.exp(-1.1 * a.score / threshold.get());
         if (a.filtered != 0) c *= 0.85;
         int distinct = a.counts.size();
-        boolean traces = a.rot > 0 || a.placedSp > 0 || a.litSp > 0 || !a.removed.isEmpty();
+        boolean traces = a.rot > 0 || a.placedSp > 0 || a.litSp > 0 || !a.removed.isEmpty() || a.certainChunks > 0 || a.bedrock > 0 || a.sky > 0;
         if (distinct <= 1 && a.signs == 0 && a.entityPts == 0 && !traces) c *= 0.75; // one block type only: could be a natural fluke
         return (int) Math.round(Mth.clamp(c, 0, 0.99) * 100);
     }
@@ -932,6 +1048,10 @@ public class BaseFinder extends Module {
 
         BaseRec rec = null;
         int r = dedupeRadius.get();
+        if (respectMarks.get()) {
+            BaseMarks.Mark m = BaseMarks.near(dim, x, z, Math.max(48, r * 16));
+            if (m != null && m.status() == BaseMarks.Status.NOT_BASE) return; // you said it isn't one
+        }
         for (BaseRec b : bases) {
             if (!b.dim().equals(dim)) continue;
             FindStore.Find f = b.find()[0];
@@ -989,6 +1109,13 @@ public class BaseFinder extends Module {
             if (a.activeSp > 0) sb.append(" ").append(a.activeSp).append(" activated");
             if (a.litSp > 0) sb.append(" ").append(a.litSp).append(" lit");
         }
+        if (a.sky > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.sky).append(" blocks built in the sky");
+        if (a.bedrock > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.bedrock).append(" placed bedrock");
+        if (a.portal > 0) sb.append(sb.isEmpty() ? "" : ", ").append("lit portal");
+        if (a.bubble > 0) sb.append(sb.isEmpty() ? "" : ", ").append("bubble elevator");
+        if (a.frames > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.frames).append(" item frame").append(a.frames > 1 ? "s" : "");
+        if (a.boats > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.boats).append(" boat").append(a.boats > 1 ? "s" : "");
+        if (a.pens > 0) sb.append(sb.isEmpty() ? "" : ", ").append("animal pen");
         if (a.tunnels > 0) sb.append(sb.isEmpty() ? "" : ", ").append(a.tunnels).append(" dug tunnel").append(a.tunnels > 1 ? "s" : "");
         if (!a.removed.isEmpty()) sb.append(sb.isEmpty() ? "" : ", ").append("recently removed ").append(ChunkForensics.names(a.removed, 3));
         if (a.minedOres > 0) sb.append(sb.isEmpty() ? "" : ", ").append("ores mined recently");
@@ -1143,7 +1270,8 @@ public class BaseFinder extends Module {
         for (FindStore.Find f : FindStore.FINDS) {
             if (!f.dimension().equals(dim)) continue;
             if (f.distanceTo(mc.player.getX(), mc.player.getZ()) > renderDistance.get()) continue;
-            Color col = typeColor(f.type());
+            BaseMarks.Status st = BaseMarks.statusOf(f);
+            Color col = st == null ? typeColor(f.type()) : new Color(st.argb >> 16 & 255, st.argb >> 8 & 255, st.argb & 255, 255);
             double cx = f.x() + 0.5, cz = f.z() + 0.5;
             if (renderBeam.get()) {
                 event.renderer.line(cx, bottom, cz, cx, top, cz, col);
@@ -1161,6 +1289,12 @@ public class BaseFinder extends Module {
                 }
             }
         }
+    }
+
+    /** Stops tracking a find (you marked it "not a base"). */
+    public void forget(FindStore.Find f) {
+        bases.removeIf(b -> b.find()[0].equals(f));
+        espDirty = true;
     }
 
     @Override
@@ -1194,10 +1328,19 @@ public class BaseFinder extends Module {
         return l;
     }
 
+    /** Blocks no world generator places (cross-checked against Trouser-Streak's never-natural list). */
+    private static List<Block> defaultCertain() {
+        List<Block> l = new ArrayList<>(bySuffix("shulker_box", "_concrete", "_concrete_powder"));
+        l.addAll(List.of(Blocks.ENDER_CHEST, Blocks.BEACON, Blocks.NETHERITE_BLOCK, Blocks.DIAMOND_BLOCK, Blocks.EMERALD_BLOCK,
+            Blocks.CONDUIT, Blocks.RESPAWN_ANCHOR, Blocks.LODESTONE, Blocks.ENCHANTING_TABLE, Blocks.JUKEBOX, Blocks.OBSERVER,
+            Blocks.DAYLIGHT_DETECTOR, Blocks.BEEHIVE, Blocks.HONEY_BLOCK, Blocks.SLIME_BLOCK));
+        return l;
+    }
+
     private static List<Block> defaultMedium() {
         List<Block> l = new ArrayList<>(bySuffix("_bed", "_banner", "_wall_banner", "_carpet"));
         l.addAll(List.of(Blocks.HOPPER, Blocks.OBSERVER, Blocks.COMPARATOR, Blocks.REPEATER, Blocks.PISTON, Blocks.STICKY_PISTON,
-            Blocks.NETHER_PORTAL, Blocks.BREWING_STAND, Blocks.NOTE_BLOCK, Blocks.JUKEBOX, Blocks.DROPPER, Blocks.DAYLIGHT_DETECTOR,
+            Blocks.BREWING_STAND, Blocks.NOTE_BLOCK, Blocks.JUKEBOX, Blocks.DROPPER, Blocks.DAYLIGHT_DETECTOR,
             Blocks.SLIME_BLOCK, Blocks.HONEY_BLOCK, Blocks.TARGET, Blocks.REDSTONE_LAMP, Blocks.SEA_LANTERN,
             Blocks.IRON_BLOCK, Blocks.GOLD_BLOCK, Blocks.QUARTZ_BLOCK, Blocks.QUARTZ_PILLAR, Blocks.SMOOTH_QUARTZ,
             Blocks.FLOWER_POT, Blocks.CAKE, Blocks.CARTOGRAPHY_TABLE, Blocks.GRINDSTONE, Blocks.LOOM, Blocks.LECTERN));

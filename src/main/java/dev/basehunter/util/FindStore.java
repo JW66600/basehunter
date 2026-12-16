@@ -42,7 +42,9 @@ public final class FindStore {
     }
 
     public static void add(Find find) {
+        ensureLoaded();
         FINDS.add(find);
+        saveFinds();
         appendLine("finds.csv", "time,type,dimension,x,y,z,score,details",
             String.join(",", now(), find.type(), find.dimension(),
                 String.valueOf(find.x()), String.valueOf(find.y()), String.valueOf(find.z()),
@@ -61,6 +63,7 @@ public final class FindStore {
         int i = FINDS.indexOf(old);
         if (i >= 0) FINDS.set(i, updated);
         else FINDS.add(updated);
+        saveFinds();
         if (log) appendLine("finds.csv", "time,type,dimension,x,y,z,score,details",
             String.join(",", now(), updated.type() + " (updated)", updated.dimension(),
                 String.valueOf(updated.x()), String.valueOf(updated.y()), String.valueOf(updated.z()),
@@ -68,7 +71,7 @@ public final class FindStore {
     }
 
     public static void remove(Find f) {
-        FINDS.remove(f);
+        if (FINDS.remove(f)) saveFinds();
     }
 
     public static Optional<Find> nearest(double px, double pz) {
@@ -77,6 +80,58 @@ public final class FindStore {
 
     public static void clear() {
         FINDS.clear();
+        saveFinds();
+    }
+
+    // ---- Saving finds between sessions (finds.db, rewritten on every change) ----
+
+    private static String loadedFor;
+
+    /** Loads this server's saved finds and marks the first time it's called in a world. */
+    public static synchronized void ensureLoaded() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return;
+        String w = worldName();
+        if (w.equals(loadedFor)) return;
+        loadedFor = w;
+        FINDS.clear();
+        Path folder;
+        try { folder = folder(); } catch (Exception e) { return; }
+        Path p = folder.resolve("finds.db");
+        if (Files.exists(p)) {
+            try {
+                for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+                    String[] f = line.split("\\|", -1);
+                    if (f.length < 8) continue;
+                    try {
+                        FINDS.add(new Find(f[0], f[1], Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4]),
+                            Integer.parseInt(f[5]), f[6], Long.parseLong(f[7])));
+                    } catch (Exception ignored) {
+                    }
+                }
+            } catch (IOException e) {
+                BaseHunter.LOG.error("Failed reading finds.db", e);
+            }
+        }
+        BaseMarks.load(folder);
+    }
+
+    private static void saveFinds() {
+        if (loadedFor == null) return; // never overwrite the file before it was read
+        List<String> lines = new ArrayList<>();
+        for (Find f : FINDS) lines.add(String.join("|", BaseMarks.clean(f.type()), f.dimension(), String.valueOf(f.x()), String.valueOf(f.y()),
+            String.valueOf(f.z()), String.valueOf(f.score()), BaseMarks.clean(f.details()), String.valueOf(f.time())));
+        writeWhole("finds.db", lines);
+    }
+
+    /** Replaces a whole file in this server's folder, on the writer thread. */
+    static void writeWhole(String file, List<String> lines) {
+        Path path;
+        try { path = folder().resolve(file); } catch (Exception e) { return; }
+        WRITER.execute(() -> {
+            try { BaseMarks.atomicWrite(path, lines); }
+            catch (IOException e) { BaseHunter.LOG.error("Failed writing " + file, e); }
+        });
     }
 
     public static void resetSession() {

@@ -142,6 +142,11 @@ Use this only on servers that allow hacked clients (anarchy servers). On normal 
   - ender pearls hanging in stasis chambers.
 
   Finds can be typed spawner base, hidden base, tunnels, stasis or recent activity. Several of these ideas come from Trouser-Streak's ActivatedSpawnerDetector and NewerNewChunks.
+- **Certain blocks:** blocks no world generator places (shulker boxes, ender chests, concrete, beacons, observers and so on, checked against Trouser-Streak's never-natural list). `certain-count` of them in one chunk (2 by default) is a find on its own, whatever the score.
+- **More traces (from Trouser-Streak's BaseFinder):** builds above Y 270, bedrock where it can't generate, lit nether portals (ruined portals generate unlit), upward bubble columns (soul sand elevators), item frames outside the End, boats, and animal pens (12+ farm animals in one chunk).
+- **Marking from free cam:** in free cam, aim at a find and click. Left click = good base (green), middle click = base but destroyed (orange), right click = not a base (removed). Clicking the same button again removes the mark. Left or middle click with no find in sight marks the block you're looking at as your own find. Clicks in free cam never reach your real body. Turn it off with Freecam > `mark-bases`.
+- **Learning from your marks:** a spot you marked "not a base" is never reported again (`hide-not-a-base`). Block types that keep showing up in rejected finds count for less (35% less each time); confirmed bases give it back (`learn-from-marks`).
+- **Saved between sessions:** finds and marks are saved per server in `.minecraft/basehunter/<server>/finds.db` and `marks.db`, so they're still there after a restart.
 - **Block ESP:** suspicious blocks are outlined through walls, with neighbours merged into one shape. Colours: storage orange, redstone white, valuables cyan, build grey, portals purple, traces pink.
 - **Chunk Tracker:** new/old chunks come from strict liquid flow plus palette order (works on every 1.18+ chunk, not only ones with water). Chunks with recent block removals are shaded purple.
 - **HUD:** lists the 3 nearest finds with a direction arrow and distance.
