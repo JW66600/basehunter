@@ -71,9 +71,15 @@ public abstract class GameRendererMixin {
         Profiler.get().pop();
     }
 
+    /** No death roll or hurt shake while the death cam is flying. */
+    @Inject(method = "bobHurt", at = @At("HEAD"), cancellable = true)
+    private void basehunter$noDeathRoll(CameraRenderState state, PoseStack pose, CallbackInfo ci) {
+        if (dev.basehunter.modules.render.DeathScreens.cameraActive()) ci.cancel();
+    }
+
     /** No hand in the Kill Effect cinematic shot. */
     @Inject(method = "renderItemInHand", at = @At("HEAD"), cancellable = true)
     private void basehunter$hideHand(net.minecraft.client.renderer.state.level.CameraRenderState state, float pt, org.joml.Matrix4fc m, org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
-        if (dev.basehunter.modules.render.KillEffect.hideVanillaHud()) ci.cancel();
+        if (dev.basehunter.modules.render.KillEffect.hideVanillaHud() || dev.basehunter.modules.render.DeathScreens.cameraActive()) ci.cancel();
     }
 }

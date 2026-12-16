@@ -21,6 +21,13 @@ public abstract class CameraMixin {
     private void basehunter$freecam(float partialTicks, CallbackInfo ci) {
         if (!Freecam.on()) {
             Camera self = (Camera) (Object) this;
+            double[] dc = dev.basehunter.modules.render.DeathScreens.cameraPose(partialTicks);
+            if (dc != null) {
+                setRotation((float) dc[3], (float) dc[4]);
+                setPosition(new Vec3(dc[0], dc[1], dc[2]));
+                detached = true;
+                return;
+            }
             double[] k = dev.basehunter.modules.render.KillEffect.cameraPose(self.position(), self.yRot(), self.xRot(), partialTicks);
             if (k != null) {
                 setRotation((float) k[3], (float) k[4]);

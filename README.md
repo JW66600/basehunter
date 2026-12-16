@@ -78,6 +78,24 @@ Contains code adapted from [Meteor Client](https://github.com/MeteorDevelopment/
   - Targets players by default (never friends); turn on `mobs` for hostile mobs.
   - **Mace HUD**: fall distance, SMASH READY, predicted damage with your best mace, what elytra mace is doing,
     the target's health and distance, the combo count and your last hit.
+- **Death Screen** (Visuals): replaces the vanilla death screen. 12 styles (`style`, or Random for a different one each death):
+  - **Wasted**: GTA style. The world drains to grey, a black band slides in and WASTED fades in red.
+  - **You Died**: dark and slow, the red title creeps in.
+  - **Glitch**: FATAL ERROR with RGB split, scanlines and tearing.
+  - **Cinematic**: letterbox bars, ELIMINATED and a killer card.
+  - **Game Over**: arcade, with a CONTINUE? countdown and your score.
+  - **Minimal**: clean, just "You died".
+  - **K.O.**: fighting-game knockout: impact flash, screen shake, speed lines, "<KILLER> WINS".
+  - **Mission Failed**: military debrief panel, a radio line types itself out.
+  - **Flatline**: a heart monitor beeps along, then goes flat with one long tone.
+  - **Shattered**: your screen cracks from the point of impact.
+  - **Blackout**: your eyes close, open a crack, then shut as your heartbeat slows.
+  - **Comic**: halftone dots, a comic burst and a tilted BONK!
+  - **Death cam** (`death-cam`): cuts to a shot of your body, then drifts slowly up and back like GTA.
+    `death-cam-distance` and `death-cam-time` set how far and how slow.
+  - Shows who killed you, their health and what they hit you with (`show-killer`), and where you died, how long you
+    were alive and your kills that life (`show-stats`). Press R or Space to respawn (`respawn-key`).
+  - Each style has its own sound; `custom-title` puts your own text in place of WASTED etc.
 - **Kill streak HUD**: streak, best streak and K/D, with "Double Kill", "Rampage"... callouts. Kill Effect has kill sounds.
 - **Updating**: when a new version is out, a popup offers to install it. Press **Update**, then restart Minecraft.
   You can also open it with `.update` or the update button in the menu.

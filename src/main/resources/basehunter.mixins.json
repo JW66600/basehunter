@@ -28,7 +28,9 @@
     "ChatComponentMixin",
     "MouseHandlerMixin",
     "AvatarAccessor",
-    "OptionsMixin"
+    "OptionsMixin",
+    "DeathScreenMixin",
+    "DeathScreenAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

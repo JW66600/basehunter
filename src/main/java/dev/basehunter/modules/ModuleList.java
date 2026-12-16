@@ -69,6 +69,7 @@ public final class ModuleList {
         m.add(new Search());
         m.add(new Nametags());
         m.add(new KillEffect());
+        m.add(new dev.basehunter.modules.render.DeathScreens());
         m.add(new HoleESP());
         m.add(new Trajectories());
         m.add(new LogoutSpots());
