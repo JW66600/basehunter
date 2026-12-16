@@ -52,6 +52,7 @@ public final class Commands {
             case "gui" -> mc.execute(() -> mc.gui.setScreen(new ClickGui()));
             case "hud" -> mc.execute(() -> mc.gui.setScreen(new dev.basehunter.hud.HudEditorScreen(null)));
             case "map" -> mc.execute(() -> mc.gui.setScreen(new dev.basehunter.gui.BaseMapScreen()));
+            case "marks", "marked" -> mc.execute(() -> mc.gui.setScreen(new dev.basehunter.gui.MarksScreen(null)));
             case "update" -> { dev.basehunter.util.UpdateChecker.checkAsync(); mc.execute(() -> mc.gui.setScreen(new dev.basehunter.gui.UpdateScreen(null))); }
             case "emote", "e" -> {
                 var em = dev.basehunter.modules.fun.Emotes.get();
@@ -278,7 +279,7 @@ public final class Commands {
         msg("(highlight)set <module> [setting] [value](default) | (highlight)reset <module> [all](default) | (highlight)modules(default) | (highlight)gui(default) | (highlight)hud(default) HUD editor");
         msg("(highlight)export [png|xaero](default) save the Base Map as an image / Xaero waypoints");
         msg("(highlight)hidden [ender|obsidian|storage|utility|underground] [low|medium|high|veryhigh](default) list hidden-base suspects");
-        msg("(highlight)map(default) Base Map | (highlight)clearmap(default) wipe its history | (highlight)config save|load|list <name>(default) profiles");
+        msg("(highlight)map(default) Base Map | (highlight)marks(default) your marked bases | (highlight)clearmap(default) wipe its history | (highlight)config save|load|list <name>(default) profiles");
         msg("(highlight)emote <name|stop>(default) emotes (or hold B) | (highlight)update(default) install the newest version");
         msg("(highlight)friend add|remove|list <name>(default) | (highlight)wp add|del|list|clear [name]");
         msg("(highlight)bh list|nearest|clear|resume|goto|convert|folder|stats(default) | (highlight)prefix <p>");

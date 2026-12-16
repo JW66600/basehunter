@@ -79,7 +79,8 @@ public class Minimap extends HudElement {
         if (finds.get()) for (FindStore.Find f : FindStore.FINDS) {
             if (!f.dimension().equals(dim)) continue;
             int[] p = clampEdge(map(f.x(), f.z(), px, pz, scale, cos, sin, S), S);
-            int col = f.score() >= 400 ? 0xFF6A6A6A : f.score() >= 150 ? 0xFFE6E6E6 : 0xFFD8D8D8;
+            dev.basehunter.util.BaseMarks.Status st = dev.basehunter.util.BaseMarks.statusOf(f);
+            int col = st != null ? st.argb : f.score() >= 400 ? 0xFF6A6A6A : f.score() >= 150 ? 0xFFE6E6E6 : 0xFFD8D8D8;
             for (int i = 0; i <= 2; i++) g.fill(p[0] - i, p[1] - 2 + i, p[0] + i + 1, p[1] - 1 + i, col);
             for (int i = 0; i < 2; i++) g.fill(p[0] - 1 + i, p[1] + 1 + i, p[0] + 2 - i, p[1] + 2 + i, col);
         }

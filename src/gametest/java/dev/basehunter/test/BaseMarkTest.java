@@ -125,7 +125,35 @@ public class BaseMarkTest implements FabricClientGameTest {
             });
             if (disk != null) fails.add(disk);
 
-            System.out.println("[BaseMarkTest] marks: " + ctx.computeOnClient(mc -> BaseMarks.MARKS.toString()));
+            // ---- review screen ----
+            ctx.runOnClient(mc -> mc.gui.setScreen(new dev.basehunter.gui.MarksScreen(null)));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("marks-review");
+            String review = ctx.computeOnClient(mc -> {
+                // "not a base" -> good from the list brings the find back
+                BaseMarks.Mark no = BaseMarks.near("overworld", 6000, 6400, 24);
+                if (no == null || no.status() != BaseMarks.Status.NOT_BASE) return "rejected mark missing before review";
+                BaseMarking.changeStatus(no, BaseMarks.Status.GOOD);
+                if (findNear(6000, 6400) == null) return "changing 'not a base' to good didn't bring the find back";
+                BaseMarks.Mark now = BaseMarks.near("overworld", 6000, 6400, 24);
+                if (now == null || now.status() != BaseMarks.Status.GOOD) return "status change from the list didn't stick";
+                // good -> not a base hides it again
+                BaseMarking.changeStatus(now, BaseMarks.Status.NOT_BASE);
+                if (findNear(6000, 6400) != null) return "changing to 'not a base' from the list didn't hide the find";
+                // delete
+                BaseMarks.Mark d = BaseMarks.near("overworld", 6400, 6000, 24);
+                BaseMarking.deleteMark(d);
+                if (BaseMarks.near("overworld", 6400, 6000, 24) != null) return "delete from the list didn't work";
+                BaseMarks.set(findNear(6400, 6000), BaseMarks.Status.DESTROYED);
+                return null;
+            });
+            if (review != null) fails.add(review);
+            ctx.runOnClient(mc -> mc.gui.setScreen(dev.basehunter.gui.BaseMapScreen.focused(6400, 6200)));
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("marks-on-map");
+            ctx.runOnClient(mc -> mc.gui.setScreen(null));
+
+            System.out.println("[BaseMarkTest] marks: "+ ctx.computeOnClient(mc -> BaseMarks.MARKS.toString()));
             if (!fails.isEmpty()) throw new AssertionError("BaseMarkTest failed:\n - " + String.join("\n - ", fails) + "\nFinds:\n" + report);
             System.out.println("[BaseMarkTest] ALL PASSED");
         }

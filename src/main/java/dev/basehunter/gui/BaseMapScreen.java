@@ -26,7 +26,7 @@ import java.util.Map;
  */
 public class BaseMapScreen extends Screen {
     private static double zoom = 4; // pixels per chunk
-    private static boolean showSeen = true, showNew = true, showOld = true, showOldGen = true, showActivity = true, showPath = true, showFinds = true, showWaypoints = true;
+    private static boolean showSeen = true, showNew = true, showOld = true, showOldGen = true, showActivity = true, showPath = true, showFinds = true, showWaypoints = true, showMarks = true;
 
     private double camX, camZ; // block coords at the screen centre
     private boolean follow = true, dragging;
@@ -37,13 +37,23 @@ public class BaseMapScreen extends Screen {
     private float listScroll;
     private long openedAt;
 
+    private Integer focusX, focusZ;
+
     public BaseMapScreen() { super(Component.literal("Base Map")); }
+
+    /** Opens the map centred on a spot (not following you), zoomed in. */
+    public static BaseMapScreen focused(int x, int z) {
+        BaseMapScreen s = new BaseMapScreen();
+        s.focusX = x; s.focusZ = z;
+        return s;
+    }
 
     @Override
     protected void init() {
         BaseMap.ensureWorld();
         if (hotspotKey != null && !hotspotKey.equals(ChunkHistory.currentKey())) hotspots = java.util.List.of();
         if (minecraft.player != null) { camX = minecraft.player.getX(); camZ = minecraft.player.getZ(); }
+        if (focusX != null) { camX = focusX; camZ = focusZ; follow = false; zoom = Math.max(zoom, 8); focusX = null; }
         openedAt = System.currentTimeMillis();
     }
 
@@ -113,10 +123,24 @@ public class BaseMapScreen extends Screen {
             if (!f.dimension().equals(dim)) continue;
             int x = (int) sx(f.x()), y = (int) sy(f.z());
             if (x < -10 || y < -10 || x > width + 10 || y > height + 10) continue;
-            int col = f.score() >= 400 ? 0xFF6A6A6A : f.score() >= 150 ? 0xFFE6E6E6 : 0xFFD8D8D8;
+            dev.basehunter.util.BaseMarks.Status st = showMarks ? dev.basehunter.util.BaseMarks.statusOf(f) : null;
+            int col = st != null ? st.argb : f.score() >= 400 ? 0xFF6A6A6A : f.score() >= 150 ? 0xFFE6E6E6 : 0xFFD8D8D8;
             for (int i = 0; i <= 4; i++) g.fill(x - i, y - 4 + i, x + i + 1, y - 3 + i, col);
             for (int i = 0; i < 4; i++) g.fill(x - 3 + i, y + 1 + i, x + 4 - i, y + 2 + i, col);
-            if (near(mx, my, x, y, 6)) hoverText = BaseFinder.label(f) + " · " + f.x() + ", " + f.y() + ", " + f.z() + " · score " + f.score() + (f.details() == null ? "" : " · " + f.details());
+            if (st != null && zoom >= 2) g.text(font, st == dev.basehunter.util.BaseMarks.Status.GOOD ? "✔" : "✖", x + 5, y - 4, st.argb, true);
+            if (near(mx, my, x, y, 6)) hoverText = (st != null ? "[" + st.label + "] " : "") + BaseFinder.label(f) + " · " + f.x() + ", " + f.y() + ", " + f.z() + " · score " + f.score() + (f.details() == null ? "" : " · " + f.details());
+        }
+        // marks without a find (spots you said weren't bases)
+        if (showMarks) for (dev.basehunter.util.BaseMarks.Mark m : dev.basehunter.util.BaseMarks.MARKS) {
+            if (!m.dimension().equals(dim)) continue;
+            boolean hasFind = false;
+            for (FindStore.Find f : FindStore.FINDS) if (f.dimension().equals(dim) && f.distanceTo(m.x(), m.z()) <= 16) { hasFind = true; break; }
+            if (hasFind) continue;
+            int x = (int) sx(m.x()), y = (int) sy(m.z());
+            if (x < -10 || y < -10 || x > width + 10 || y > height + 10) continue;
+            int col = m.status().argb;
+            for (int i = -3; i <= 3; i++) { g.fill(x + i, y + i, x + i + 1, y + i + 1, col); g.fill(x + i, y - i, x + i + 1, y - i + 1, col); }
+            if (near(mx, my, x, y, 6)) hoverText = "[" + m.status().label + "] " + (m.type().isEmpty() ? "" : m.type() + " · ") + m.x() + ", " + m.y() + ", " + m.z();
         }
         // players
         if (BaseMap.INSTANCE == null || BaseMap.INSTANCE.showPlayers.get()) for (Player o : minecraft.level.players()) {
@@ -207,9 +231,9 @@ public class BaseMapScreen extends Screen {
         g.text(font, "§7Finds §f" + FindStore.FINDS.size() + "  §7Zoom §f" + (zoom >= 1 ? String.format("%.0fx", zoom) : String.format("1/%.0f", 1 / zoom)), 16, 48, -1, false);
 
         // legend toggles (bottom left)
-        String[] names = {"Explored", "New", "Old", "Old gen", "Activity", "Route", "Finds", "Waypoints"};
-        int[] cols = {0xFF9A9AA0, 0xFF5A5A5A, 0xFFC8C8C8, 0xFF969696, 0xFFFFFFFF, 0xFFF0F0F0, 0xFFE6E6E6, 0xFFF4F4F5};
-        boolean[] on = {showSeen, showNew, showOld, showOldGen, showActivity, showPath, showFinds, showWaypoints};
+        String[] names = {"Explored", "New", "Old", "Old gen", "Activity", "Route", "Finds", "Waypoints", "Marks"};
+        int[] cols = {0xFF9A9AA0, 0xFF5A5A5A, 0xFFC8C8C8, 0xFF969696, 0xFFFFFFFF, 0xFFF0F0F0, 0xFFE6E6E6, 0xFFF4F4F5, 0xFF55FF55};
+        boolean[] on = {showSeen, showNew, showOld, showOldGen, showActivity, showPath, showFinds, showWaypoints, showMarks};
         int lx = 8, ly = height - 8 - names.length * 12 - 6;
         Theme.rrect(g, lx, ly, lx + 92, height - 8, 6, Theme.alpha(0xE609090B, a));
         Theme.rborder(g, lx, ly, lx + 92, height - 8, 6, 0x26FFFFFF);
@@ -227,6 +251,15 @@ public class BaseMapScreen extends Screen {
             Theme.rrect(g, bx1, by1, bx1 + 45, by1 + 14, 4, Theme.alpha(hov ? 0xF0303034 : 0xE609090B, a));
             Theme.rborder(g, bx1, by1, bx1 + 45, by1 + 14, 4, 0x26FFFFFF);
             g.text(font, ex[i], bx1 + 23 - font.width(ex[i]) / 2, by1 + 3, 0xFFF4F4F5, false);
+        }
+        // marked bases button (above the export buttons)
+        {
+            int by1 = ly - 36;
+            boolean hov = mx >= 8 && mx < 8 + 92 && my >= by1 && my < by1 + 14;
+            Theme.rrect(g, 8, by1, 8 + 92, by1 + 14, 4, Theme.alpha(hov ? 0xF0303034 : 0xE609090B, a));
+            Theme.rborder(g, 8, by1, 8 + 92, by1 + 14, 4, 0x26FFFFFF);
+            String lab = "Marked bases §8(M)";
+            g.text(font, lab, 8 + 46 - font.width(lab) / 2, by1 + 3, 0xFFF4F4F5, false);
         }
 
         // cursor coords + help (bottom right)
@@ -295,7 +328,7 @@ public class BaseMapScreen extends Screen {
     }
 
     private int legendIndex(double mx, double my) {
-        int n = 8, lx = 8, ly = height - 8 - n * 12 - 6;
+        int n = 9, lx = 8, ly = height - 8 - n * 12 - 6;
         if (mx < lx || mx > lx + 92 || my < ly + 4) return -1;
         int i = (int) ((my - ly - 4) / 12);
         return i >= 0 && i < n ? i : -1;
@@ -312,7 +345,12 @@ public class BaseMapScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
         if (clickHotspots(e.x(), e.y(), e.button())) return true;
-        int ly0 = height - 8 - 8 * 12 - 6 - 18;
+        int ly0 = height - 8 - 9 * 12 - 6 - 18;
+        if (e.button() == 0 && e.y() >= ly0 - 18 && e.y() < ly0 - 4 && e.x() >= 8 && e.x() < 8 + 92) {
+            dev.basehunter.modules.misc.MenuSettings.click(1f);
+            minecraft.gui.setScreen(new MarksScreen(this));
+            return true;
+        }
         if (e.button() == 0 && e.y() >= ly0 && e.y() < ly0 + 14 && e.x() >= 8 && e.x() < 8 + 92) {
             boolean png = e.x() < 8 + 47;
             dev.basehunter.modules.misc.MenuSettings.click(1f);
@@ -334,7 +372,7 @@ public class BaseMapScreen extends Screen {
         if (li >= 0 && e.button() == 0) {
             switch (li) {
                 case 0 -> showSeen = !showSeen; case 1 -> showNew = !showNew; case 2 -> showOld = !showOld; case 3 -> showOldGen = !showOldGen;
-                case 4 -> showActivity = !showActivity; case 5 -> showPath = !showPath; case 6 -> showFinds = !showFinds; default -> showWaypoints = !showWaypoints;
+                case 4 -> showActivity = !showActivity; case 5 -> showPath = !showPath; case 6 -> showFinds = !showFinds; case 7 -> showWaypoints = !showWaypoints; default -> showMarks = !showMarks;
             }
             return true;
         }
@@ -389,6 +427,7 @@ public class BaseMapScreen extends Screen {
     @Override
     public boolean keyPressed(KeyEvent e) {
         if (e.key() == GLFW.GLFW_KEY_F || e.key() == GLFW.GLFW_KEY_SPACE) { follow = true; return true; }
+        if (e.key() == GLFW.GLFW_KEY_M) { minecraft.gui.setScreen(new MarksScreen(this)); return true; }
         if (BaseMap.INSTANCE != null && e.key() == BaseMap.INSTANCE.openKey.get()) { onClose(); return true; }
         return super.keyPressed(e);
     }

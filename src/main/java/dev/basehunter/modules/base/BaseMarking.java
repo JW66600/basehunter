@@ -116,6 +116,7 @@ public final class BaseMarking {
         if (existing != null && existing.status() == s) { // same button again: undo
             BaseMarks.remove(existing);
             if (t.find == null && s == BaseMarks.Status.NOT_BASE) restoreFind(existing);
+            session[s.ordinal()] = Math.max(0, session[s.ordinal()] - 1);
             say("§7Removed mark at §f" + x + " " + z, 0xFFCCCCCC, false);
             return;
         }
@@ -131,12 +132,48 @@ public final class BaseMarking {
             BaseMarks.set(dim, x, y, z, s, existing.type(), existing.blocks());
             if (existing.status() == BaseMarks.Status.NOT_BASE) restoreFind(existing);
         }
+        session[s.ordinal()]++;
         String text = switch (s) {
             case GOOD -> "§a✔ Good base §fat " + x + " " + z;
             case DESTROYED -> "§6✖ Destroyed base §fat " + x + " " + z;
             case NOT_BASE -> "§c✘ Not a base §f" + x + " " + z + " §7(removed, won't be reported again)";
         };
         say(text, s.argb, true);
+    }
+
+    /** Changes the verdict of an existing mark (from the review screen). Keeps finds/waypoints in step. */
+    public static void changeStatus(BaseMarks.Mark m, BaseMarks.Status s) {
+        if (m.status() == s) return;
+        FindStore.Find f = null;
+        for (FindStore.Find c : FindStore.FINDS)
+            if (c.dimension().equals(m.dimension()) && c.distanceTo(m.x(), m.z()) <= 16) { f = c; break; }
+        BaseMarks.set(m.dimension(), m.x(), m.y(), m.z(), s, m.type(), m.blocks());
+        if (s == BaseMarks.Status.NOT_BASE && f != null) {
+            FindStore.remove(f);
+            Waypoints.remove(f.dimension(), f.x(), f.z());
+            if (BaseFinder.INSTANCE != null) BaseFinder.INSTANCE.forget(f);
+        } else if (m.status() == BaseMarks.Status.NOT_BASE && f == null) restoreFind(m);
+        session[s.ordinal()]++;
+    }
+
+    /** Deletes a mark. The spot can be found and reported again. */
+    public static void deleteMark(BaseMarks.Mark m) {
+        BaseMarks.remove(m);
+    }
+
+    // ---- per free cam session counts, for the summary when you leave free cam ----
+
+    private static final int[] session = new int[3];
+
+    public static void sessionStart() { java.util.Arrays.fill(session, 0); }
+
+    /** Chat summary of what you marked this free cam session. */
+    public static void sessionEnd() {
+        int total = session[0] + session[1] + session[2];
+        if (total == 0) return;
+        ChatUtils.info("Base Marker", "Marked §f" + total + "§7 this time: §a" + session[0] + " good §6" + session[1] + " destroyed §c" + session[2]
+            + " not a base§7. Review them with §f" + dev.basehunter.BaseHunter.prefix + "marks§7 or §fM§7 on the base map.");
+        sessionStart();
     }
 
     private static void restoreFind(BaseMarks.Mark m) {
@@ -156,6 +193,7 @@ public final class BaseMarking {
         FindStore.Find f = new FindStore.Find(type, dim, p.getX(), p.getY(), p.getZ(), 0, "marked by you", System.currentTimeMillis());
         FindStore.add(f);
         BaseMarks.set(f, s);
+        session[s.ordinal()]++;
         Waypoints.add((s == BaseMarks.Status.GOOD ? "Base " : "Destroyed ") + p.getX() + "," + p.getZ(), dim, p.getX(), p.getY(), p.getZ());
         say((s == BaseMarks.Status.GOOD ? "§a✔ Marked your own base" : "§6✖ Marked a destroyed base") + " §fat " + p.getX() + " " + p.getY() + " " + p.getZ(), s.argb, true);
     }

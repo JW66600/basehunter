@@ -46,6 +46,12 @@ public class Freecam extends Module {
         pos = prevPos = mc.player.getEyePosition();
         yaw = mc.player.getYRot();
         pitch = mc.player.getXRot();
+        dev.basehunter.modules.base.BaseMarking.sessionStart();
+    }
+
+    @Override
+    public void onDeactivate() {
+        dev.basehunter.modules.base.BaseMarking.sessionEnd();
     }
 
     @EventHandler
